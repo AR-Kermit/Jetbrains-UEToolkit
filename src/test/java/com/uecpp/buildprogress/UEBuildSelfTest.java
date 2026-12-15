@@ -1,0 +1,732 @@
+package com.uecpp.buildprogress;
+
+import com.intellij.ide.AppLifecycleListener;
+import com.intellij.openapi.actionSystem.ActionGroup;
+import com.intellij.openapi.actionSystem.ActionManager;
+import com.intellij.openapi.actionSystem.AnAction;
+import com.intellij.openapi.actionSystem.DefaultActionGroup;
+import com.intellij.openapi.actionSystem.ActionToolbar;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.project.ProjectManager;
+import com.intellij.openapi.wm.ToolWindow;
+import com.intellij.openapi.wm.IdeFrame;
+import com.intellij.openapi.wm.ToolWindowManager;
+import com.intellij.openapi.wm.WindowManager;
+import com.intellij.util.ui.UIUtil;
+import com.uecpp.buildprogress.settings.UEBuildSettings;
+import com.uecpp.buildprogress.ui.ProblemsView;
+import com.uecpp.buildprogress.core.BuildSnapshot;
+import com.uecpp.buildprogress.core.LogEntry;
+import com.uecpp.buildprogress.core.LogEntry.Level;
+import com.uecpp.toolkit.ui.MultiSelectFilter;
+import com.uecpp.toolkit.ui.LogStyle;
+import com.uecpp.buildprogress.ui.UEBuildPanel;
+import com.uecpp.toolkit.ProjectSelection;
+import com.uecpp.toolkit.ToolkitBundle;
+import com.uecpp.toolkit.ui.ToolkitPanel;
+import com.uecpp.toolkit.ui.ToolkitPanel.Page;
+import com.uecpp.buildprogress.ui.actions.UEBuildDelegateAction;
+import com.uecpp.buildprogress.ui.actions.UEBuildHeaderActions;
+
+import javax.imageio.ImageIO;
+import javax.swing.JButton;
+import javax.swing.Timer;
+import java.awt.Component;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Diagnostic self test, inert unless the JVM property {@code uebuildprogress.selftest} is {@code true}.
+ * It replays a captured Unreal Build Tool log through the real service and paints the real panel, so a
+ * broken UI, service or parser wiring shows up in the IDE log of an automated smoke run instead of in
+ * the user's build window.
+ */
+public final class UEBuildSelfTest implements AppLifecycleListener {
+    private static final Logger LOG = Logger.getInstance("com.uecpp.buildprogress.selftest");
+    private static final String GROUP_ID = "UEBuildProgress.ToolBar";
+    private static final String ENABLED = "uebuildprogress.selftest";
+    private static final String LOG_FILE = "uebuildprogress.selftest.log";
+    private static final String IMAGE_FILE = "uebuildprogress.selftest.image";
+    private static final String WINDOW_FILE = "uebuildprogress.selftest.window";
+    private static final String FILTER_FILE = "uebuildprogress.selftest.filters";
+    /** Attempts (one second apart) to wait for a project whose frame has the tool window registered. */
+    private static final int PROJECT_ATTEMPTS = 40;
+
+    /** The buttons the tool window header must show, in order. */
+    private static final String[] HEADER_ACTIONS = {
+            "BuildWholeSolutionAction",
+            "RebuildSolutionAction",
+            "CancelBuildAction",
+            "UEBuildProgress.Settings",
+    };
+
+    @Override
+    public void appStarted() {
+        if (!Boolean.parseBoolean(System.getProperty(ENABLED, "false"))) {
+            return;
+        }
+        ApplicationManager.getApplication().invokeLater(() -> run(0));
+    }
+
+    private void run(int attempt) {
+        Project project = toolWindowProject();
+        if (project == null && attempt < PROJECT_ATTEMPTS) {
+            // A window-less run (welcome screen) has no registered tool windows; a real project frame does.
+            Timer timer = new Timer(1000, event -> run(attempt + 1));
+            timer.setRepeats(false);
+            timer.start();
+            return;
+        }
+        if (project == null) {
+            LOG.info("selftest: no project with a registered tool window after " + PROJECT_ATTEMPTS
+                     + "s, verifying the header wiring through the content only");
+            project = ProjectManager.getInstance().getDefaultProject();
+        }
+        verify(project);
+    }
+
+    private void verify(Project project) {
+        try {
+            UEBuildProgressService service = UEBuildProgressService.getInstance(project);
+            var descriptor = java.nio.file.Path.of(System.getProperty("uebuildprogress.selftest.descriptor"));
+            expect("temporary solution directory trusted in test profile",
+                    com.intellij.ide.impl.TrustedPathsSettings.getInstance().isProjectPathTrusted(descriptor.getParent()));
+            expect("sandbox parent is not trusted", !com.intellij.ide.impl.TrustedPathsSettings.getInstance()
+                    .isProjectPathTrusted(descriptor.getParent().getParent()));
+            ProjectSelection.remember(project, descriptor);
+            var json = Files.writeString(descriptor.resolveSibling("Log.json"), "{}");
+            expect("JSON log fallback", UEBuildProgressService.readableLog(json).equals(json));
+            var plain = Files.writeString(descriptor.resolveSibling("Log.txt"), "Example build");
+            expect("text log preferred", UEBuildProgressService.readableLog(json).equals(plain));
+            List<String> lines = readSample();
+
+            service.consume(lines, System.currentTimeMillis());
+            BuildSnapshot mid = service.snapshot();
+            LOG.info("selftest replay: " + lines.size() + " lines -> " + mid.done + "/" + mid.total
+                     + " actions, " + mid.compileCount + " compile, " + mid.linkCount + " link, "
+                     + mid.errorCount + " errors, " + mid.warningCount + " warnings");
+
+            expect("real JSON replay", mid.done == 477 && mid.warningCount == 118);
+            UEBuildUi.openToolWindow(project);
+            ToolWindow window = toolWindow(project);
+            if (window != null) {
+                window.setAutoHide(false);
+                window.show();
+                window.activate(null, true);
+            }
+            if (window == null) {
+                LOG.info("selftest: no tool window registered in project " + project.getName()
+                         + " (windows: " + String.join(", ", ToolWindowManager.getInstance(project).getToolWindowIds())
+                         + ")");
+            }
+            verifyHeader(project, window);
+
+            // The tool window header is built during layout, so give the UI a couple of paint cycles before
+            // looking at the frame: 1.5 s is enough for the IDE to lay out the freshly shown tool window.
+            // Give the IDE time to leave dumb mode; a content shown while indexing is replaced by a placeholder.
+            Timer timer = new Timer(5000, event -> settle(project, window));
+            timer.setRepeats(false);
+            timer.start();
+        }
+        catch (Throwable error) {
+            LOG.error("SELFTEST FAILED", error);
+        }
+    }
+
+    private void settle(Project project, ToolWindow window) {
+        try {
+            capture(window != null ? window.getComponent() : null, System.getProperty(WINDOW_FILE), "tool window");
+
+            UEBuildProgressService service = UEBuildProgressService.getInstance(project);
+            UEBuildPanel panel = new UEBuildPanel(service);
+            capture(panel, System.getProperty(IMAGE_FILE), "panel");
+            panel.dispose();
+            verifyTitleActions(window);
+            verifyFilters(project);
+            verifySettingsAndLog(service);
+            verifyColoredLog();
+            verifyBuildState(project);
+
+            BuildSnapshot done = service.snapshot();
+            LOG.info("selftest finish: phase=" + done.phase + ", actions=" + done.done + "/" + done.total
+                     + ", status=" + done.statusText);
+            var toolkit = (ToolkitPanel) window.getContentManager().getSelectedContent().getComponent();
+            verifyTools(toolkit, service);
+        }
+        catch (Throwable error) {
+            LOG.error("SELFTEST FAILED", error);
+        }
+    }
+
+    private static void click(Component component, int x, int y) {
+        long now = System.currentTimeMillis();
+        for (int id : new int[]{java.awt.event.MouseEvent.MOUSE_PRESSED, java.awt.event.MouseEvent.MOUSE_RELEASED,
+                java.awt.event.MouseEvent.MOUSE_CLICKED}) {
+            int modifiers = id == java.awt.event.MouseEvent.MOUSE_PRESSED ? java.awt.event.InputEvent.BUTTON1_DOWN_MASK : 0;
+            component.dispatchEvent(new java.awt.event.MouseEvent(component, id, now, modifiers, x, y, 1,
+                    false, java.awt.event.MouseEvent.BUTTON1));
+        }
+    }
+
+    private static void verifyTools(ToolkitPanel toolkit, UEBuildProgressService service) {
+        String requested = System.getProperty("uebuildprogress.selftest.locale");
+        LOG.info("selftest UI language: " + Page.BUILD.label + " / " + Page.RUNTIME.label + " / " + Page.CONFIG.label);
+        if (requested != null) {
+            boolean zh = requested.startsWith("zh");
+            expect("requested sidebar language " + requested, Page.BUILD.label.equals(zh ? "构建进度" : "Build Progress")
+                    && Page.RUNTIME.label.equals(zh ? "运行日志" : "Runtime Log")
+                    && Page.CONFIG.label.equals(zh ? "配置检索" : "INI Search"));
+            expect("localized Tools menu", (zh ? "UE 工具箱" : "UE Toolkit").equals(
+                    ActionManager.getInstance().getAction("UEToolkit.Tools").getTemplatePresentation().getText()));
+            expect("localized settings", (zh ? "UE 工具箱设置" : "UE Toolkit Settings").equals(
+                    ActionManager.getInstance().getAction("UEBuildProgress.Settings").getTemplatePresentation().getText()));
+            expect("localized counts", ToolkitBundle.msg("count.errors", 1).equals(zh ? "1 个错误" : "1 error")
+                    && ToolkitBundle.msg("count.warnings", 2).equals(zh ? "2 个警告" : "2 warnings"));
+        }
+        for (String id : List.of("RuntimeLog", "Config", "Build"))
+            expect("registered " + id, ActionManager.getInstance().getAction("UEToolkit." + id) != null);
+        expect("only build, logs and config", List.of(Page.values()).equals(List.of(Page.BUILD, Page.RUNTIME, Page.CONFIG)));
+        for (String id : List.of("ProjectBrowser", "NewClass"))
+            expect("removed menu action " + id, ActionManager.getInstance().getAction("UEToolkit." + id) == null);
+        var settings = new UEBuildSettings();
+        for (String name : List.of("PROJECT", "CLASS", "BUILD", "RUNTIME", "CONFIG")) {
+            var state = new UEBuildSettings.State();
+            state.startPage = name;
+            settings.loadState(state);
+            Page expected = name.equals("PROJECT") || name.equals("CLASS") ? Page.BUILD : Page.valueOf(name);
+            expect("startup page migration " + name, settings.startPage() == expected);
+        }
+        toolkit.select(Page.BUILD);
+        var rail = visible(toolkit, com.intellij.ui.components.JBList.class);
+        var toggle = UIUtil.findComponentsOfType(toolkit, JButton.class).stream()
+                .filter(b -> ToolkitBundle.msg("sidebar.collapse").equals(b.getToolTipText()))
+                .findFirst().orElseThrow();
+        int expandedWidth = rail.getWidth();
+        toggle.doClick(0);
+        screenshot(toolkit, "collapsed");
+        expect("sidebar collapses without changing the page", toolkit.isBuildSelected()
+                && rail.getWidth() < expandedWidth / 2 && rail.getWidth() > 0);
+        expect("sidebar toggle now expands", ToolkitBundle.msg("sidebar.expand").equals(toggle.getToolTipText()));
+        var restored = new ToolkitPanel(service);
+        try {
+            expect("collapsed sidebar remembered for this project", UIUtil.findComponentsOfType(restored, JButton.class)
+                    .stream().anyMatch(b -> ToolkitBundle.msg("sidebar.expand").equals(b.getToolTipText())));
+        } finally {
+            restored.dispose();
+        }
+        var lastRow = rail.getCellBounds(2, 2);
+        int below = lastRow.y + lastRow.height;
+        expect("sidebar has blank space", below < rail.getHeight());
+        click(rail, rail.getWidth() / 2, below);
+        expect("blank space keeps build selected", toolkit.isBuildSelected());
+        var logRow = rail.getCellBounds(1, 1);
+        click(rail, 10, logRow.y + logRow.height / 2);
+        expect("clicking the runtime row selects it", rail.getSelectedValue() == Page.RUNTIME);
+        toggle.doClick(0);
+        layoutTree(toolkit);
+        expect("expanding keeps runtime selected", rail.getWidth() == expandedWidth
+                && rail.getSelectedValue() == Page.RUNTIME);
+        click(rail, 10, rail.getHeight() - 1);
+        expect("bottom padding keeps runtime selected", rail.getSelectedValue() == Page.RUNTIME);
+        click(rail, 10, below - 1);
+        expect("last pixel of the config row selects it", rail.getSelectedValue() == Page.CONFIG);
+        screenshot(toolkit, "config");
+        var ini = visible(toolkit, javax.swing.JTable.class);
+        var query = visible(toolkit, com.intellij.ui.components.JBTextField.class);
+        query.setText("MapsToCook");
+        expect("configuration arrays searchable", ini.getRowCount() == 2);
+        toolkit.select(Page.RUNTIME);
+        Timer timer = new Timer(2000, event -> {
+            try {
+                var table = visible(toolkit, javax.swing.JTable.class);
+                expect("runtime log", table.getRowCount() == 18);
+                table.setRowSelectionInterval(14, 14);
+                screenshot(toolkit, "runtime");
+                var detail = visible(visiblePage(table), javax.swing.JTextArea.class);
+                expect("runtime preview wraps the full message", detail != null && detail.getLineWrap()
+                        && detail.getWrapStyleWord() && detail.getText().contains("LogStreaming")
+                        && detail.getText().endsWith("before cooking the map.")
+                        && detail.getForeground().equals(LogStyle.color(Level.ERROR)));
+                verifyMessageScroll(table, "runtime");
+                detail.select(0, 3);
+                var scroll = (javax.swing.JScrollPane) javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, table);
+                scroll.getHorizontalScrollBar().setValue(90);
+                expect("runtime warning message color", cell(table, 7, 3).equals(LogStyle.color(Level.WARNING)));
+                expect("runtime error message color", cell(table, 14, 3).equals(LogStyle.color(Level.ERROR)));
+                var levels = options(visiblePage(table), "column.level");
+                toggle(levels, LogStyle.label(Level.INFO));
+                expect("runtime warning + error", table.getRowCount() == 4);
+                expect("filter retains the selected preview", detail.getSelectionEnd() == 3);
+                expect("auto-scroll preserves horizontal position", scroll.getViewport().getViewPosition().x == 90);
+                var categories = options(visiblePage(table), "column.category");
+                button(categories, "filter.hide.all").doClick(0);
+                expect("select none", table.getRowCount() == 0);
+                expect("filtered-out preview is hidden", visible(visiblePage(table), javax.swing.JTextArea.class) == null);
+                toggle(categories, "LogStreaming");
+                toggle(categories, "LogHarbor");
+                expect("combined category and severity filters", table.getRowCount() == 3);
+                visible(toolkit, com.intellij.ui.components.JBTextField.class).setText("Beacon");
+                expect("runtime search", table.getRowCount() == 2);
+                visible(toolkit, com.intellij.ui.components.JBTextField.class).setText("fallback mesh");
+                layoutTree(toolkit);
+                expect("short results fit without horizontal scrolling", table.getRowCount() == 1
+                        && !scroll.getHorizontalScrollBar().isVisible() && scroll.getViewport().getViewPosition().x == 0);
+                toolkit.selectBuild(UEBuildProgressService.View.PROBLEMS);
+                expect("build navigation", toolkit.isBuildSelected());
+                verifyFailure(service);
+                LOG.info("SELFTEST OK");
+            } catch (Throwable error) { LOG.error("SELFTEST FAILED", error); }
+        });
+        timer.setRepeats(false);
+        timer.start();
+    }
+
+    private static void verifyMessageScroll(javax.swing.JTable table, String page) {
+        var scroll = (javax.swing.JScrollPane) javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, table);
+        var bar = scroll.getHorizontalScrollBar();
+        int longest = 0;
+        for (int i = 0; i < table.getRowCount(); i++) {
+            longest = Math.max(longest, table.getFontMetrics(table.getFont()).stringWidth(table.getValueAt(i, 3).toString()));
+        }
+        int width = table.getColumnModel().getColumn(3).getWidth();
+        LOG.info("selftest: " + page + " longest=" + longest + " width=" + width + " range="
+                + bar.getMaximum() + " extent=" + bar.getVisibleAmount());
+        expect(page + " message column fits the longest row", width >= longest + 12);
+        expect(page + " horizontal scroll available", bar.isVisible() && bar.getMaximum() > bar.getVisibleAmount());
+        bar.setValue(bar.getMaximum());
+        var viewport = scroll.getViewport();
+        expect(page + " last character reachable", viewport.getViewPosition().x > 0
+                && viewport.getViewRect().getMaxX() >= table.getCellRect(0, 3, true).getMaxX());
+        int selected = table.getSelectedRow();
+        var detail = visible(visiblePage(table), javax.swing.JTextArea.class);
+        bar.setValue(0);
+        clickMessage(table, 0);
+        expect(page + " clicking text keeps the left edge", table.getSelectedRow() == 0
+                && viewport.getViewPosition().x == 0 && detail.getText().contains(table.getValueAt(0, 3).toString()));
+        bar.setValue((bar.getMaximum() - bar.getVisibleAmount()) / 2);
+        int x = viewport.getViewPosition().x;
+        clickMessage(table, selected);
+        expect(page + " clicking text keeps manual scroll position", table.getSelectedRow() == selected
+                && x > 0 && viewport.getViewPosition().x == x
+                && detail.getText().contains(table.getValueAt(selected, 3).toString()));
+        bar.setValue(0);
+    }
+
+    private static void clickMessage(javax.swing.JTable table, int row) {
+        // The captured tool window is taller than the IDE frame. Use its own viewport for hit testing.
+        var viewport = (javax.swing.JViewport) table.getParent();
+        var rect = table.getCellRect(row, 3, true).intersection(viewport.getViewRect());
+        expect("message cell is visible", !rect.isEmpty());
+        click(table, rect.x + rect.width / 2, rect.y + rect.height / 2);
+    }
+
+    private static Component visiblePage(javax.swing.JTable table) {
+        Component parent = table;
+        while (parent.getParent() != null && !(parent.getParent().getLayout() instanceof java.awt.CardLayout))
+            parent = parent.getParent();
+        return parent;
+    }
+
+    private static java.awt.Color cell(javax.swing.JTable table, int row, int column) {
+        return table.prepareRenderer(table.getCellRenderer(row, column), row, column).getForeground();
+    }
+
+    private static JButton button(Component panel, String key) {
+        List<JButton> buttons = new ArrayList<>();
+        collectButtons(panel, buttons, 0);
+        String label = ToolkitBundle.msg(key);
+        return buttons.stream().filter(b -> b.getText() != null && (b.getText().equals(label)
+                || b.getText().startsWith(label + "  "))).findFirst().orElseThrow(() -> new AssertionError(key));
+    }
+
+    private static javax.swing.JPanel options(Component panel, String key) {
+        return ((MultiSelectFilter<?>) button(panel, key)).createOptions();
+    }
+
+    private static void toggle(javax.swing.JPanel choices, String text) {
+        var boxes = UIUtil.findComponentsOfType(choices, javax.swing.JCheckBox.class);
+        boxes.stream().filter(b -> b.getText().equals(text) || b.getText().startsWith(text + "  ("))
+                .findFirst().orElseThrow(() -> new AssertionError(text)).doClick(0);
+    }
+
+    private static <T> T visible(Component parent, Class<T> type) {
+        if (!parent.isVisible()) return null;
+        if (type.isInstance(parent)) return type.cast(parent);
+        if (parent instanceof java.awt.Container container) {
+            for (var child : container.getComponents()) {
+                T match = visible(child, type);
+                if (match != null) return match;
+            }
+        }
+        return null;
+    }
+
+    private static void screenshot(ToolkitPanel panel, String name) {
+        capture(panel, new File(System.getProperty(IMAGE_FILE)).getParent() + "/" + name + ".png", name);
+    }
+
+    private static Project toolWindowProject() {
+        for (Project candidate : ProjectManager.getInstance().getOpenProjects()) {
+            if (!candidate.isDisposed() && toolWindow(candidate) != null) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static ToolWindow toolWindow(Project project) {
+        return ToolWindowManager.getInstance(project).getToolWindow(UEBuildProgressService.TOOL_WINDOW_ID);
+    }
+
+    /**
+     * The buttons are the tool window's title actions. The smoke run checks that wiring instead of trusting
+     * plugin.xml: a missing id only shows up as a log warning at runtime, and the user would simply see no buttons.
+     */
+    private static void verifyHeader(Project project, ToolWindow window) {
+        ActionManager manager = ActionManager.getInstance();
+        AnAction configured = manager.getAction(GROUP_ID);
+        expect("button group " + GROUP_ID + " is registered", configured instanceof ActionGroup);
+        expect("header buttons are not contributed to the IDE main toolbar",
+                !inGroup(manager, "MainToolBar", configured)
+                        && !inGroup(manager, "MainToolbarRight", configured));
+
+        Set<String> ids = new LinkedHashSet<>();
+        for (AnAction action : UEBuildHeaderActions.list(project)) ids.add(idOf(manager, action));
+        LOG.info("selftest: header actions " + ids);
+        for (String id : HEADER_ACTIONS) {
+            expect("header exposes " + id, ids.contains(id));
+        }
+        for (String own : HEADER_ACTIONS) {
+            if (own.startsWith("UEBuildProgress.")) {
+                expect("header action is registered: " + own, manager.getAction(own) != null);
+            }
+        }
+        if (window != null) {
+            expect("tool window has exactly one page", window.getContentManager().getContents().length == 1);
+            expect("tool window is visible", window.isVisible());
+        }
+        LOG.info("selftest: header belongs to the tool window of project " + project.getName());
+    }
+
+    /**
+     * The platform draws the title actions in the header above this page, so the toolbar that carries them sits in an
+     * ancestor of the page component. Climbing up from the page finds it; the id check then proves the buttons are
+     * really rendered and not just registered.
+     */
+    private static void verifyTitleActions(ToolWindow window) {
+        if (window == null) {
+            LOG.info("selftest: no tool window, skipping the title action check");
+            return;
+        }
+        Component page = window.getComponent();
+        for (int level = 0; page != null && level < 6; level++) {
+            LOG.info("selftest: page ancestor " + level + " " + page.getClass().getName()
+                     + " bounds=" + page.getBounds() + " visible=" + page.isVisible());
+            page = page.getParent();
+        }
+        Set<String> rendered = new LinkedHashSet<>();
+        IdeFrame frame = WindowManager.getInstance().getIdeFrame(window.getProject());
+        if (frame != null) {
+            collectToolbars(frame.getComponent(), rendered, 0);
+        }
+        LOG.info("selftest: title bar toolbars show " + rendered.size() + " ids: " + rendered);
+        for (String id : HEADER_ACTIONS) {
+            if (id != null) {
+                expect("the tool window title bar shows " + id, rendered.contains(id));
+            }
+        }
+        LOG.info("selftest ok: the tool window title bar shows the header buttons");
+    }
+
+    /**
+     * The problems page filters files, plugins and codes with checkbox menus that list whatever the build contains.
+     * A broken label update would leave the user with an empty menu, so the buttons are checked by their text and the
+     * page is painted into its own image.
+     */
+    private static void verifyFilters(Project project) {
+        UEBuildProgressService service = UEBuildProgressService.getInstance(project);
+        UEBuildPanel panel = new UEBuildPanel(service);
+        try {
+            panel.select(UEBuildProgressService.View.ACTIONS);
+            var actions = visible(panel, com.uecpp.buildprogress.ui.ActionsView.class);
+            var actionTable = visible(actions, javax.swing.JTable.class);
+            var actionOptions = options(actions, "column.level");
+            button(actionOptions, "filter.hide.all").doClick(0);
+            toggle(actionOptions, LogStyle.label(Level.WARNING));
+            toggle(actionOptions, LogStyle.label(Level.ERROR));
+            expect("action filter includes only warnings and errors", actionTable.getRowCount() > 0
+                    && actionTable.getRowCount() < service.snapshot().actions.size()
+                    && cell(actionTable, 0, 2).equals(LogStyle.color(Level.WARNING)));
+            panel.select(UEBuildProgressService.View.PROBLEMS);
+            List<JButton> buttons = new ArrayList<>();
+            collectButtons(panel, buttons, 0);
+            for (String title : List.of(ToolkitBundle.msg("problems.file"), ToolkitBundle.msg("problems.plugin"),
+                    ToolkitBundle.msg("problems.code"))) {
+                JButton button = null;
+                for (JButton candidate : buttons) {
+                    if (candidate.getText() != null && candidate.getText().startsWith(title + "  ")) {
+                        button = candidate;
+                        break;
+                    }
+                }
+                expect("problems view has the " + title + " filter", button != null);
+                String text = button.getText();
+                LOG.info("selftest: " + title + " filter reads " + text);
+                expect(title + " filter lists the values of the build (" + text + ")",
+                        !text.endsWith("  0") && button.isEnabled());
+            }
+            var problems = UIUtil.findComponentOfType(panel, ProblemsView.class);
+            var table = UIUtil.findComponentOfType(problems, javax.swing.JTable.class);
+            var query = UIUtil.findComponentOfType(problems, com.intellij.ui.components.JBTextField.class);
+            expect("build log button available on problems tab", button(panel, "build.open.log").isEnabled());
+            expect("all diagnostics visible", table.getRowCount() == 118);
+            var levels = options(problems, "column.level");
+            toggle(levels, LogStyle.label(Level.WARNING));
+            expect("warnings hidden", table.getRowCount() == 0);
+            toggle(levels, LogStyle.label(Level.WARNING));
+            expect("both problem levels restored", table.getRowCount() == 118);
+            query.setText("no_such_code_xyz");
+            expect("filter hides rows without changing totals", table.getRowCount() == 0
+                    && service.snapshot().warningCount == 118);
+            query.setText("");
+            table.setRowSelectionInterval(1, 1);
+            var detail = UIUtil.findComponentOfType(problems, javax.swing.JTextArea.class);
+            expect("selected diagnostic detail", detail.getText().contains("C4996"));
+            expect("problem message, code and detail share warning color",
+                    cell(table, 1, 3).equals(LogStyle.color(Level.WARNING))
+                    && cell(table, 1, 2).equals(detail.getForeground()));
+            capture(panel, System.getProperty(FILTER_FILE), "problems");
+            verifyMessageScroll(table, "problems");
+            var tabs = UIUtil.findComponentOfType(panel, javax.swing.JTabbedPane.class);
+            expect("build details always visible", tabs.getTabCount() == 3 && tabs.isVisible());
+            panel.select(UEBuildProgressService.View.LOG);
+            expect("selection reveals log", tabs.isVisible() && tabs.getSelectedIndex() == 2);
+        } finally {
+            panel.dispose();
+        }
+    }
+
+    private static void collectButtons(Component component, List<JButton> buttons, int depth) {
+        if (component == null || depth > 40) {
+            return;
+        }
+        if (component instanceof JButton button) {
+            buttons.add(button);
+        }
+        if (component instanceof java.awt.Container container) {
+            for (Component child : container.getComponents()) {
+                collectButtons(child, buttons, depth + 1);
+            }
+        }
+    }
+
+    private static void verifySettingsAndLog(UEBuildProgressService service) throws javax.swing.text.BadLocationException {
+        var form = new com.uecpp.buildprogress.settings.UEBuildConfigurable();
+        var page = form.createComponent();
+        expect("settings reset", !form.isModified());
+        capture(page, new File(System.getProperty(IMAGE_FILE)).getParent() + "/settings.png", "settings");
+        var autoOpen = UIUtil.findComponentOfType(page, javax.swing.JCheckBox.class);
+        boolean original = autoOpen.isSelected();
+        autoOpen.setSelected(!original);
+        expect("settings track edits", form.isModified());
+        form.apply();
+        expect("settings apply", UEBuildSettings.getInstance().getState().autoOpen != original);
+        autoOpen.setSelected(original);
+        form.apply();
+        form.disposeUIResources();
+        var log = new com.uecpp.buildprogress.ui.LogView();
+        var entries = service.logEntries();
+        log.update(entries.subList(0, 10));
+        log.update(entries.subList(0, 20));
+        var area = com.intellij.util.ui.UIUtil.findComponentOfType(log, javax.swing.JTextPane.class);
+        // JTextPane.getText() converts internal newlines to platform-specific line separators.
+        expect("log appends new lines", area != null && area.getText(0, area.getDocument().getLength()).contains(entries.get(19).text));
+        var search = com.intellij.util.ui.UIUtil.findComponentOfType(log, com.intellij.ui.components.JBTextField.class);
+        log.update(entries);
+        search.setText("Running from a path");
+        expect("search includes early entries", area.getText().contains(entries.get(0).text));
+        log.update(entries.subList(1, entries.size()));
+        expect("filtered log evicts expired matches", area.getText().isEmpty());
+        search.setText("Result: Succeeded");
+        expect("filtered count and results", area.getText().lines().count() == 1 && area.getText().contains("Result: Succeeded"));
+    }
+
+    private static void verifyColoredLog() {
+        var log = new com.uecpp.buildprogress.ui.LogView();
+        var pane = UIUtil.findComponentOfType(log, javax.swing.JTextPane.class);
+        var levels = options(log, "column.level");
+        button(levels, "filter.hide.all").doClick(0);
+        toggle(levels, LogStyle.label(Level.WARNING));
+        toggle(levels, LogStyle.label(Level.ERROR));
+        var entries = List.of(new LogEntry("start", Level.INFO, 0), new LogEntry("warn", Level.WARNING, 0),
+                new LogEntry("failure", Level.ERROR, 0), new LogEntry("debug", Level.DEBUG, 0));
+        log.update(entries.subList(0, 2));
+        log.update(entries);
+        var doc = pane.getStyledDocument();
+        expect("two build log levels", pane.getText().lines().toList().equals(List.of("warn", "failure")));
+        expect("styled build log appends warning and error",
+                doc.getForeground(doc.getCharacterElement(0).getAttributes()).equals(LogStyle.color(Level.WARNING))
+                && doc.getForeground(doc.getCharacterElement(doc.getLength() - 2).getAttributes()).equals(LogStyle.color(Level.ERROR)));
+        log.update(entries.subList(2, 4));
+        expect("styles survive eviction", pane.getText().strip().equals("failure")
+                && doc.getForeground(doc.getCharacterElement(0).getAttributes()).equals(LogStyle.color(Level.ERROR)));
+        button(levels, "filter.show.all").doClick(0);
+        expect("all log levels restored", pane.getText().contains("debug"));
+    }
+
+    private static void verifyFailure(UEBuildProgressService service) {
+        long now = System.currentTimeMillis();
+        service.newFile(now);
+        service.consume(List.of(
+                "{\"message\":\"[1/2] Compile Sample.cpp\"}",
+                "{\"level\":\"Warning\",\"message\":\"Sample.cpp(1): warning C4996: deprecated API\"}",
+                "{\"level\":\"Error\",\"message\":\"Sample.cpp(2): error C1000: test\"}",
+                "{\"message\":\"Result: Failed (OtherCompilationError)\"}"), now);
+        var panel = new UEBuildPanel(service);
+        try {
+            var tabs = UIUtil.findComponentOfType(panel, javax.swing.JTabbedPane.class);
+            expect("failure automatically selects problems", tabs.getSelectedIndex() == 1);
+            expect("compiler error message color", cell(visible(panel, javax.swing.JTable.class), 0, 3)
+                    .equals(LogStyle.color(Level.ERROR)));
+            expect("new run has isolated log and counters", service.logEntries().size() == 4
+                    && service.snapshot().errorCount == 1 && service.snapshot().warningCount == 1);
+            panel.select(UEBuildProgressService.View.LOG);
+            capture(panel, new File(System.getProperty(IMAGE_FILE)).getParent() + "/build-log.png", "build log");
+        } finally {
+            panel.dispose();
+        }
+    }
+
+    private static void verifyBuildState(Project project) {
+        Boolean building = RiderBuildState.isBuilding(project);
+        LOG.info("selftest: rider build host reports building=" + building);
+        expect("rider build host answers the build state", building != null);
+    }
+
+    private static void collectToolbars(Component component, Set<String> ids, int depth) {
+        if (component == null || depth > 80) {
+            return;
+        }
+        if (component instanceof ActionToolbar toolbar) {
+            // The platform wraps tab actions in an anonymous group whose own id is null, so descend into the group
+            // instead of only looking at its direct children.
+            collectIds(toolbar.getActionGroup(), ids, 0);
+        }
+        if (component instanceof java.awt.Container container) {
+            for (Component child : container.getComponents()) {
+                collectToolbars(child, ids, depth + 1);
+            }
+        }
+    }
+
+    private static void collectIds(AnAction action, Set<String> ids, int depth) {
+        if (action == null || depth > 8) {
+            return;
+        }
+        if (action instanceof ActionGroup group) {
+            for (AnAction child : children(group)) {
+                collectIds(child, ids, depth + 1);
+            }
+            return;
+        }
+        ids.add(idOf(ActionManager.getInstance(), action));
+    }
+
+    /** The Rider id a button performs; a forwarding button carries no id of its own. */
+    private static @Nullable String idOf(ActionManager manager, AnAction action) {
+        if (action instanceof UEBuildDelegateAction delegate) {
+            return delegate.getDelegateId();
+        }
+        return manager.getId(action);
+    }
+
+    private static boolean inGroup(ActionManager manager, String groupId, AnAction action) {
+        AnAction group = manager.getAction(groupId);
+        if (group == null || action == null) {
+            LOG.info("selftest: group " + groupId + " is not registered");
+            return false;
+        }
+        String id = manager.getId(action);
+        List<String> names = new ArrayList<>();
+        try {
+            for (AnAction child : children(group)) {
+                names.add(manager.getId(child));
+                if (child == action || (id != null && id.equals(manager.getId(child)))) {
+                    LOG.info("selftest: " + groupId + " contains " + id);
+                    return true;
+                }
+            }
+        }
+        catch (Throwable error) {
+            LOG.warn("selftest: cannot list the children of " + groupId, error);
+        }
+        LOG.info("selftest: " + groupId + " does not contain " + id + ", children: " + names);
+        return false;
+    }
+
+    /** Group content without an action event: the platform logs an error for {@code getChildren(null)}. */
+    private static AnAction[] children(AnAction group) {
+        if (group instanceof DefaultActionGroup) {
+            return ((DefaultActionGroup) group).getChildActionsOrStubs();
+        }
+        return AnAction.EMPTY_ARRAY;
+    }
+
+    /** Paints a component into a PNG, so a smoke run produces something a human can look at. */
+    private static void capture(Component component, String path, String what) {
+        if (component == null || path == null || path.isEmpty()) {
+            return;
+        }
+        try {
+            component.setSize(1280, 800);
+            layoutTree(component);
+            component.validate();
+            BufferedImage image = new BufferedImage(component.getWidth(), component.getHeight(),
+                    BufferedImage.TYPE_INT_ARGB);
+            Graphics2D graphics = image.createGraphics();
+            component.paint(graphics);
+            graphics.dispose();
+            ImageIO.write(image, "png", new File(path));
+            LOG.info("selftest " + what + " image: " + path + " (" + image.getWidth() + "x" + image.getHeight()
+                     + ", " + new File(path).length() + " bytes)");
+        }
+        catch (Throwable error) {
+            LOG.warn("selftest: cannot capture the " + what + " image", error);
+        }
+    }
+
+    private static void layoutTree(Component component) {
+        component.doLayout();
+        if (component instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) component).getComponents()) {
+                layoutTree(child);
+            }
+        }
+    }
+
+    private static void expect(String what, boolean condition) {
+        if (!condition) {
+            throw new IllegalStateException("selftest: " + what);
+        }
+        LOG.info("selftest ok: " + what);
+    }
+
+    private static List<String> readSample() throws Exception {
+        String path = System.getProperty(LOG_FILE);
+        if (path == null || path.isEmpty()) {
+            throw new IllegalStateException("missing -D" + LOG_FILE + "<path>");
+        }
+        return Files.readAllLines(new File(path).toPath(), StandardCharsets.UTF_8);
+    }
+}

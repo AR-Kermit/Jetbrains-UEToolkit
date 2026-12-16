@@ -7,7 +7,7 @@ import shutil
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from project import (DISTRIBUTION, JAR_NAME, MAIN, OFFLINE, PACKAGE, PACKAGE_PATH, PLUGIN_XML,
+from project import (BASELINE, DISTRIBUTION, JAR_NAME, MAIN, OFFLINE, PACKAGE, PACKAGE_PATH, PLUGIN_XML,
                      RESOURCES, TEST_JAVA, classpath, compile_java, find_rider, ide_jars, run_jbr)
 
 
@@ -49,6 +49,8 @@ def check_distribution(path):
         for name in names:
             if name.startswith((PACKAGE_PATH.as_posix() + "/", "com/uecpp/toolkit/")) and name.endswith(".class"):
                 if not any(tag in name for tag in ("SelfTest", "ReplayTest", "TailerTest", "ToolkitTest", "/Verify")):
+                    if int.from_bytes(jar.read(name)[6:8], "big") != 65:
+                        raise SystemExit(f"Expected Java 21 bytecode: {name}")
                     continue
             elif name in required or (name.startswith("icons/") and name.endswith(".svg")):
                 continue
@@ -63,7 +65,10 @@ def main():
     parser.add_argument("--rider", help="Rider installation directory")
     parser.add_argument("--skip-verify", action="store_true", help="skip Rider API checks")
     options = parser.parse_args()
-    rider = find_rider(options.rider)
+    rider = find_rider(options.rider or (BASELINE if BASELINE.is_dir() else None))
+    build = (rider / "build.txt").read_text(encoding="utf-8").strip()
+    if not build.startswith("RD-243."):
+        print("Development SDK only. Use Rider 2024.3 and tools/compat.py for release verification.")
     jars = ide_jars(rider)
     print(f"Rider: {rider} ({len(jars)} jars)", flush=True)
     OFFLINE.mkdir(parents=True, exist_ok=True)

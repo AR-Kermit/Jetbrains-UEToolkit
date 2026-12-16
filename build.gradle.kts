@@ -18,8 +18,8 @@ repositories {
 
 dependencies {
     intellijPlatform {
-        // Adjust to the exact Rider build when a newer one is used: "2026.3" resolves to the latest 2026.3.x.
-        rider("2026.3")
+        // Compile against the oldest supported API, including for local development.
+        rider("2024.3")
         testFramework(org.jetbrains.intellij.platform.gradle.TestFrameworkType.Platform)
     }
 }
@@ -36,8 +36,8 @@ intellijPlatform {
         name = "UE Toolkit"
         version = project.version.toString()
         ideaVersion {
-            sinceBuild = "263"
-            untilBuild = "263.*"
+            sinceBuild = pluginDescriptor.substringAfter("since-build=\"").substringBefore('"')
+            untilBuild = pluginDescriptor.substringAfter("until-build=\"").substringBefore('"')
         }
         vendor {
             name = "AR_Kermit"

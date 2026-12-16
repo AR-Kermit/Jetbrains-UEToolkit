@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.arkermit.uetoolkit</id>
     <name>UE Toolkit</name>
-    <version>3.4.1</version>
+    <version>3.5.0</version>
     <vendor>AR_Kermit</vendor>
 
     <description><![CDATA[
@@ -49,16 +49,15 @@
     ]]></description>
 
     <change-notes><![CDATA[
-        <b>3.4.1</b>
-        <p>Collapse the sidebar to icons and keep the layout for each Rider project.
-        Clicking a long message or compiler diagnostic opens its preview without moving the horizontal scrollbar.</p>
-        <p>左侧栏可折叠为图标，并按 Rider 项目记住布局。点击运行日志的消息或构建问题的内容时，
-        底部预览会更新，横向滚动条保持原位。</p>
+        <b>3.5.0</b>
+        <p>Rider compatibility now spans 2024.3 through 2026.3 on Windows.
+        The same package supports both Java 21 and Java 25 runtimes.</p>
+        <p>现在支持 Windows 版 Rider 2024.3 至 2026.3 系列。一个安装包即可适配 Java 21 和 Java 25 运行环境。</p>
     ]]></change-notes>
 
     <resource-bundle>messages.UEToolkitBundle</resource-bundle>
 
-    <idea-version since-build="263" until-build="263.*"/>
+    <idea-version since-build="243" until-build="263.*"/>
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.rider</depends>

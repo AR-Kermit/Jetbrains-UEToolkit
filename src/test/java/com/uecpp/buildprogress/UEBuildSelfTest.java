@@ -132,16 +132,38 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
             }
             verifyHeader(project, window);
 
-            // The tool window header is built during layout, so give the UI a couple of paint cycles before
-            // looking at the frame: 1.5 s is enough for the IDE to lay out the freshly shown tool window.
-            // Give the IDE time to leave dumb mode; a content shown while indexing is replaced by a placeholder.
-            Timer timer = new Timer(5000, event -> settle(project, window));
-            timer.setRepeats(false);
-            timer.start();
+            // Indexing and solution loading can temporarily replace the content or take focus.
+            com.intellij.openapi.project.DumbService.getInstance(project).runWhenSmart(() -> {
+                window.activate(() -> await("visible tool window and Rider build host", () ->
+                        window.isVisible() && window.getContentManager().getSelectedContent() != null
+                                && window.getContentManager().getSelectedContent().getComponent() instanceof ToolkitPanel
+                                && RiderBuildState.isBuilding(project) != null,
+                        () -> settle(project, window)), true);
+            });
         }
         catch (Throwable error) {
             LOG.error("SELFTEST FAILED", error);
         }
+    }
+
+    /** Poll on the EDT without blocking startup or guessing the duration of asynchronous work. */
+    private static void await(String description, java.util.function.BooleanSupplier ready, Runnable next) {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(45);
+        Timer timer = new Timer(250, event -> {
+            Timer source = (Timer) event.getSource();
+            try {
+                if (!ready.getAsBoolean()) {
+                    if (System.nanoTime() < deadline) return;
+                    throw new IllegalStateException("Timed out waiting for " + description);
+                }
+                source.stop();
+                next.run();
+            } catch (Throwable error) {
+                source.stop();
+                LOG.error("SELFTEST FAILED", error);
+            }
+        });
+        timer.start();
     }
 
     private void settle(Project project, ToolWindow window) {
@@ -241,55 +263,61 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
         expect("bottom padding keeps runtime selected", rail.getSelectedValue() == Page.RUNTIME);
         click(rail, 10, below - 1);
         expect("last pixel of the config row selects it", rail.getSelectedValue() == Page.CONFIG);
+        await("loaded configuration", () -> visible(toolkit, com.intellij.ui.components.JBTextField.class) != null,
+                () -> verifyConfigAndRuntime(toolkit, service));
+    }
+
+    private static void verifyConfigAndRuntime(ToolkitPanel toolkit, UEBuildProgressService service) {
         screenshot(toolkit, "config");
         var ini = visible(toolkit, javax.swing.JTable.class);
         var query = visible(toolkit, com.intellij.ui.components.JBTextField.class);
         query.setText("MapsToCook");
         expect("configuration arrays searchable", ini.getRowCount() == 2);
         toolkit.select(Page.RUNTIME);
-        Timer timer = new Timer(2000, event -> {
-            try {
-                var table = visible(toolkit, javax.swing.JTable.class);
-                expect("runtime log", table.getRowCount() == 18);
-                table.setRowSelectionInterval(14, 14);
-                screenshot(toolkit, "runtime");
-                var detail = visible(visiblePage(table), javax.swing.JTextArea.class);
-                expect("runtime preview wraps the full message", detail != null && detail.getLineWrap()
-                        && detail.getWrapStyleWord() && detail.getText().contains("LogStreaming")
-                        && detail.getText().endsWith("before cooking the map.")
-                        && detail.getForeground().equals(LogStyle.color(Level.ERROR)));
-                verifyMessageScroll(table, "runtime");
-                detail.select(0, 3);
-                var scroll = (javax.swing.JScrollPane) javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, table);
-                scroll.getHorizontalScrollBar().setValue(90);
-                expect("runtime warning message color", cell(table, 7, 3).equals(LogStyle.color(Level.WARNING)));
-                expect("runtime error message color", cell(table, 14, 3).equals(LogStyle.color(Level.ERROR)));
-                var levels = options(visiblePage(table), "column.level");
-                toggle(levels, LogStyle.label(Level.INFO));
-                expect("runtime warning + error", table.getRowCount() == 4);
-                expect("filter retains the selected preview", detail.getSelectionEnd() == 3);
-                expect("auto-scroll preserves horizontal position", scroll.getViewport().getViewPosition().x == 90);
-                var categories = options(visiblePage(table), "column.category");
-                button(categories, "filter.hide.all").doClick(0);
-                expect("select none", table.getRowCount() == 0);
-                expect("filtered-out preview is hidden", visible(visiblePage(table), javax.swing.JTextArea.class) == null);
-                toggle(categories, "LogStreaming");
-                toggle(categories, "LogHarbor");
-                expect("combined category and severity filters", table.getRowCount() == 3);
-                visible(toolkit, com.intellij.ui.components.JBTextField.class).setText("Beacon");
-                expect("runtime search", table.getRowCount() == 2);
-                visible(toolkit, com.intellij.ui.components.JBTextField.class).setText("fallback mesh");
-                layoutTree(toolkit);
-                expect("short results fit without horizontal scrolling", table.getRowCount() == 1
-                        && !scroll.getHorizontalScrollBar().isVisible() && scroll.getViewport().getViewPosition().x == 0);
-                toolkit.selectBuild(UEBuildProgressService.View.PROBLEMS);
-                expect("build navigation", toolkit.isBuildSelected());
-                verifyFailure(service);
-                LOG.info("SELFTEST OK");
-            } catch (Throwable error) { LOG.error("SELFTEST FAILED", error); }
+        await("18 runtime log entries", () -> {
+            var table = visible(toolkit, javax.swing.JTable.class);
+            return table != null && table.getRowCount() == 18;
+        }, () -> {
+            var table = visible(toolkit, javax.swing.JTable.class);
+            expect("runtime log", table.getRowCount() == 18);
+            table.setRowSelectionInterval(14, 14);
+            screenshot(toolkit, "runtime");
+            var detail = visible(visiblePage(table), javax.swing.JTextArea.class);
+            expect("runtime preview wraps the full message", detail != null && detail.getLineWrap()
+                    && detail.getWrapStyleWord() && detail.getText().contains("LogStreaming")
+                    && detail.getText().endsWith("before cooking the map.")
+                    && detail.getForeground().equals(LogStyle.color(Level.ERROR)));
+            verifyMessageScroll(table, "runtime");
+            detail.select(0, 3);
+            var scroll = (javax.swing.JScrollPane) javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, table);
+            scroll.getHorizontalScrollBar().setValue(90);
+            expect("runtime warning message color", cell(table, 7, 3).equals(LogStyle.color(Level.WARNING)));
+            expect("runtime error message color", cell(table, 14, 3).equals(LogStyle.color(Level.ERROR)));
+            var levels = options(visiblePage(table), "column.level");
+            toggle(levels, LogStyle.label(Level.INFO));
+            expect("runtime warning + error", table.getRowCount() == 4);
+            expect("filter retains the selected preview", detail.getSelectionEnd() == 3);
+            expect("auto-scroll preserves horizontal position", scroll.getViewport().getViewPosition().x == 90);
+            var categories = options(visiblePage(table), "column.category");
+            button(categories, "filter.hide.all").doClick(0);
+            expect("select none", table.getRowCount() == 0);
+            expect("filtered-out preview is hidden", visible(visiblePage(table), javax.swing.JTextArea.class) == null);
+            toggle(categories, "LogStreaming");
+            toggle(categories, "LogHarbor");
+            expect("combined category and severity filters", table.getRowCount() == 3);
+            visible(toolkit, com.intellij.ui.components.JBTextField.class).setText("Beacon");
+            expect("runtime search", table.getRowCount() == 2);
+            visible(toolkit, com.intellij.ui.components.JBTextField.class).setText("fallback mesh");
+            layoutTree(toolkit);
+            expect("short results fit without horizontal scrolling", table.getRowCount() == 1
+                    && !scroll.getHorizontalScrollBar().isVisible() && scroll.getViewport().getViewPosition().x == 0);
+            toolkit.selectBuild(UEBuildProgressService.View.PROBLEMS);
+            expect("build navigation", toolkit.isBuildSelected());
+            verifyFailure(service);
+            // The build host can report busy while Rider is still opening the empty solution.
+            await("idle build host", () -> Boolean.FALSE.equals(RiderBuildState.isBuilding(service.getProject())),
+                    () -> LOG.info("SELFTEST OK"));
         });
-        timer.setRepeats(false);
-        timer.start();
     }
 
     private static void verifyMessageScroll(javax.swing.JTable table, String page) {

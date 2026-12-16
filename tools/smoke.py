@@ -19,8 +19,16 @@ from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from project import (DISTRIBUTION, FIXTURES, JAR_NAME, PACKAGE, PLUGIN_ID, PLUGIN_NAME, SANDBOX, TEST_JAVA,
+from project import (DISTRIBUTION, FIXTURES, JAR_NAME, PACKAGE, PLUGIN_ID, PLUGIN_NAME, SANDBOX, TEST_JAVA, VERSION,
                      compile_java, find_rider, ide_jars)
+
+ARGS = [value for value in sys.argv[1:] if not value.startswith("--")]
+RIDER = find_rider(ARGS[0] if ARGS else None)
+IDE_BUILD = (RIDER / "build.txt").read_text(encoding="utf-8").strip()
+if not re.fullmatch(r"RD-\d+(?:\.\d+)+", IDE_BUILD):
+    raise SystemExit(f"Expected a Rider distribution, found {IDE_BUILD!r}")
+if "--versioned-sandbox" in sys.argv:
+    SANDBOX = SANDBOX / IDE_BUILD
 
 DIST = SANDBOX / "toolkit-plugins"
 LOG = SANDBOX / "log/idea.log"
@@ -82,11 +90,31 @@ EndGlobal
 
 def prepare():
     SCREENSHOTS.mkdir(parents=True, exist_ok=True)
-    for part in ("config", "system", "log"):
+    for part in ("config", "system", "log", "tmp"):
         os.makedirs(os.path.join(SANDBOX, part), exist_ok=True)
     if os.path.exists(LOG):
         os.remove(LOG)
 
+
+
+@contextmanager
+def test_profile():
+    """Avoid a stalled dotTrace settings migration in the isolated 243 backend."""
+    if not IDE_BUILD.startswith("RD-243."):
+        yield
+        return
+    disabled = SANDBOX / "config/disabled_plugins.txt"
+    if disabled.resolve() != disabled:
+        raise SystemExit("Expected an isolated sandbox plugin list")
+    original = disabled.read_bytes() if disabled.exists() else None
+    try:
+        disabled.write_bytes((original or b"") + b"\ncom.jetbrains.dotTrace.dotMemory\n")
+        yield
+    finally:
+        if original is None:
+            disabled.unlink(missing_ok=True)
+        else:
+            disabled.write_bytes(original)
 
 
 @contextmanager
@@ -230,6 +258,7 @@ def start(rider, selftest, demo):
         raise SystemExit("rider64.exe not found at " + launcher)
     command = [
         launcher,
+        "-Djava.io.tmpdir=" + (SANDBOX / "tmp").as_posix(),
         "-Didea.config.path=" + os.path.join(SANDBOX, "config").replace("\\", "/"),
         "-Didea.system.path=" + os.path.join(SANDBOX, "system").replace("\\", "/"),
         "-Didea.log.path=" + os.path.join(SANDBOX, "log").replace("\\", "/"),
@@ -239,6 +268,9 @@ def start(rider, selftest, demo):
         "-Didea.is.unit.test=false",
         "-Dide.plugins.snapshot.on.start=false",
     ]
+    if IDE_BUILD.startswith("RD-243."):
+        # JBR 21.0.5 can crash in CefInitialize when opening What's New on Windows.
+        command.append("-Dide.browser.jcef.enabled=false")
     if LOCALE:
         command.append("-Duebuildprogress.selftest.locale=" + LOCALE)
     if selftest:
@@ -252,7 +284,8 @@ def start(rider, selftest, demo):
         ]
         command.append((demo.parent / "selftest.sln").as_posix())
     print("$ " + " ".join(command))
-    return subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    env = dict(os.environ, TEMP=str(SANDBOX / "tmp"), TMP=str(SANDBOX / "tmp"), RIDER_HOME=str(rider))
+    return subprocess.Popen(command, cwd=SANDBOX, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
 
 
@@ -288,13 +321,12 @@ def launch_and_wait(rider, demo):
 
 def main():
     selftest = "--selftest" in sys.argv
-    arguments = [value for value in sys.argv[1:] if not value.startswith("--")]
-    rider = find_rider(arguments[0] if arguments else None)
+    rider = RIDER
     install(rider, selftest)
     prepare()
     started = time.time()
     if selftest:
-        with trusted_fixture() as demo, test_language():
+        with trusted_fixture() as demo, test_language(), test_profile():
             launch_and_wait(rider, demo)
     else:
         launch_and_wait(rider, None)
@@ -323,6 +355,9 @@ def main():
             print("PROBLEM [" + pattern + "]: ..." + text[start_index:match.end() + 200].strip())
             problems += 1
 
+    if "SELFTEST FAILED" in text or f"Plugin to blame: {PLUGIN_NAME}" in text:
+        problems += 1
+        print(f"PROBLEM: plugin failure in {LOG}")
     if selftest and "SELFTEST OK" not in text:
         problems += 1
         print("PROBLEM: SELFTEST OK missing from the IDE log")
@@ -336,9 +371,17 @@ def main():
             print(f"PROBLEM: missing fresh screenshot: {image}")
             problems += 1
 
-    if not re.search(rf"Loaded custom plugins:.*\({re.escape(PLUGIN_ID)},", text):
+    if IDE_BUILD not in text:
         problems += 1
-        print("PROBLEM: Rider did not report loading the plugin ID")
+        print(f"PROBLEM: expected Rider {IDE_BUILD} in the IDE log")
+    # Older Rider builds log the display name and version separately from the backend plugin ID.
+    plugin_id, name, version = map(re.escape, (PLUGIN_ID, PLUGIN_NAME, VERSION))
+    loaded = re.search(rf"Loaded custom plugins:.*\({plugin_id}, {version}\)", text)
+    legacy = (re.search(rf"Loaded custom plugins:.*{name} \({version}\)", text)
+              and re.search(rf"Idea Plugin: {plugin_id} \(", text))
+    if not (loaded or legacy):
+        problems += 1
+        print(f"PROBLEM: Rider did not report loading {PLUGIN_ID} {VERSION}")
 
     print()
     print("SMOKE OK" if problems == 0 else "SMOKE FAILED (%d problems)" % problems)

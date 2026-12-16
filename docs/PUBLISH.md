@@ -2,7 +2,7 @@
 
 ## 交付文件
 
-- 当前版本的安装包为 `build/distributions/UEToolkit-3.4.1.zip`，内含 `UEToolkit/lib/UEToolkit.jar`。后续构建会使用 `plugin.xml` 中的版本号命名。
+- 当前版本的安装包为 `build/distributions/UEToolkit-3.5.0.zip`，内含 `UEToolkit/lib/UEToolkit.jar`。后续构建会使用 `plugin.xml` 中的版本号命名。
 - 主 JAR 的 `META-INF/` 中应有 `plugin.xml`、`pluginIcon.svg` 和 `pluginIcon_dark.svg`。市场图标采用 40 × 40 的 SVG，见 [JetBrains 图标规范](https://plugins.jetbrains.com/docs/intellij/plugin-icon-file.html)。
 - `build/sandbox/toolkit-plugins/` 内的自检副本包含测试代码，只供本机验证。测试日志、截图和旧版本归档均无需随 ZIP 上传。
 - [简体中文截图](marketplace/screenshots/) 和 [英文截图](marketplace/screenshots/en/) 包含构建进度、运行日志、配置检索、问题详情和设置页，尺寸为 1280 × 800。自检重跑只更新沙箱截图，确认内容后再替换文档目录中的图片。
@@ -14,11 +14,12 @@
 
 ## 构建与检查
 
-1. 核对 `src/main/resources/META-INF/plugin.xml` 中的版本、说明和变更记录。保持插件 ID `com.arkermit.uetoolkit` 和供应商 `AR_Kermit`。当前面向 Windows Rider 2026.3，兼容范围为 `263` 至 `263.*`。
-2. 运行 `python tools/test.py` 验证工程识别、配置检索、日志读取及构建回放，再运行 `python tools/build.py`。检查 `VERIFY OK` 和 `PACKAGE OK`。离线构建会先验证暂存内容，再替换同版本 ZIP。若构建失败，目录中可能仍有上一次成功的包。
+1. 核对 `src/main/resources/META-INF/plugin.xml` 中的版本、说明和变更记录。保持插件 ID `com.arkermit.uetoolkit` 和供应商 `AR_Kermit`。当前支持 Windows 版 Rider 2024.3 至 2026.3 系列，构建号范围为 `243` 至 `263.*`。
+2. 准备好 [Rider 兼容性测试环境](COMPATIBILITY.md)，运行 `python tools/test.py build/compat/RD-2024.3` 验证工程识别、配置检索、日志读取及构建回放，再运行 `python tools/build.py --rider build/compat/RD-2024.3`。检查 `VERIFY OK` 和 `PACKAGE OK`。离线构建会先验证暂存内容，再替换同版本 ZIP。若构建失败，目录中可能仍有上一次成功的包。
 3. 运行 `python tools/eps.py` 检查本机 IDE 扩展点。分别运行 `python tools/smoke.py --selftest --locale=en` 和 `python tools/smoke.py --selftest --locale=zh-CN` 检查两种语言下的菜单、界面和计数。语言设置仅作用于沙箱，测试退出后恢复。此命令从 ZIP 读取正式 JAR，只在测试副本中加入自检类和监听器。检查 `SMOKE OK` 和 `build/sandbox/screenshots/` 中的新截图。
 4. 自检使用独立配置和随机的临时工程目录。脚本只将该目录临时列入测试 Rider 的 [Trusted Locations](https://www.jetbrains.com/help/rider/Project_security.html)，退出时恢复沙箱原配置。自检会断言上级目录未获信任。使用 `python tools/smoke.py` 可单独检查未加入自检代码的安装包能否加载。离线脚本的静态检查和界面自检不能代替 JetBrains Plugin Verifier 或真实 UE 工程测试。
-5. 发布前用目标 Rider 在 UE 测试项目验证项目切换、运行日志、配置跳转、完整构建、无变更构建、失败、取消、多项目匹配和升级后的设置保留。检查准备公开的截图，避免包含私有源码、工程名和用户路径。若准备开源，请单独检查测试样本与 Git 历史。
+5. 对准备上传的同一份 ZIP 运行 `python tools/compat.py --ui`。核对每个版本的扩展点、官方验证器结论及中英文界面检查，并将结果中的 SHA-256 和待上传文件比对。重新打包后需重新检查。
+6. 发布前用目标 Rider 在 UE 测试项目验证项目切换、运行日志、配置跳转、完整构建、无变更构建、失败、取消、多项目匹配和升级后的设置保留。检查准备公开的截图，避免包含私有源码、工程名和用户路径。若准备开源，请单独检查测试样本与 Git 历史。
 
 ## 提交市场
 

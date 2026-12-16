@@ -1,14 +1,16 @@
 # UE Toolkit · Rider 的 UE 工具箱
 
-在同一个工具窗口里跟踪 Unreal 构建进度、查看运行日志并定位 INI 配置。适用于 Windows 上的 Rider 2026.3（平台 263），界面跟随 Rider 的语言设置，支持简体中文和英文。
+在同一个工具窗口里跟踪 Unreal 构建进度、查看运行日志并定位 INI 配置。支持 Windows 上的 Rider 2024.3 至 2026.3 系列（平台 243 至 263.*），界面跟随 Rider 的语言设置，支持简体中文和英文。
 
 ![构建进度](docs/marketplace/screenshots/01-build.png)
 
 ## 安装与使用
 
+3.5.0 使用同一个安装包覆盖上述版本。已验证的具体构建号和测试范围见[兼容性记录](docs/COMPATIBILITY.md)。
+
 **从旧版迁移**  3.1.2 起插件 ID 为 `com.arkermit.uetoolkit`。Rider 会将其识别为独立插件。如果已安装 3.1.1 或更早版本，请先卸载旧版，避免工具窗口和操作重复注册。
 
-1. 打开 **Settings → Plugins → 齿轮 → Install Plugin from Disk…**，选择 `build/distributions/UEToolkit-3.4.1.zip`，按 Rider 提示重启。
+1. 打开 **Settings → Plugins → 齿轮 → Install Plugin from Disk…**，选择 `build/distributions/UEToolkit-3.5.0.zip`，按 Rider 提示重启。
 2. 从 **工具 → UE 工具箱**（英文界面为 **Tools → UE Toolkit**）直接打开需要的工具。也可以在 **View → Tool Windows** 中打开 UE Toolkit，或在 **Settings → Keymap** 中为各工具分配快捷键。
 3. 工具箱会在解决方案目录和下两级目录内查找 `.uproject`。点击工具箱左上角的项目名或“选择项目”，可手动指定 `.uproject`，也可选择“自动检测”恢复自动匹配。选择按 Rider 项目记忆。
 
@@ -102,5 +104,7 @@ python tools/eps.py
 python tools/smoke.py --selftest --locale=en
 python tools/smoke.py --selftest --locale=zh-CN
 ```
+
+离线构建优先使用 `build/compat/RD-2024.3` 下的最低版本 SDK，可用 `--rider` 指定其他路径。未找到该 SDK 时，构建脚本会使用本机 Rider 进行开发构建。发布前请按[兼容性记录](docs/COMPATIBILITY.md)在最低版本编译并验证同一份 ZIP。
 
 前三步分别运行日志回放、打包校验、扩展点检查。最后两步分别启动英文和简体中文的 Rider 测试实例，用仓库中的 JSON 样本验证界面，截图分别放在 `build/sandbox/screenshots/en/` 和 `build/sandbox/screenshots/zh-CN/`。不会触发真实工程编译。自检只在独立测试配置中临时信任当次生成的空解决方案目录，退出时恢复该配置。版本号由 `src/main/resources/META-INF/plugin.xml` 提供。更多信息见 [发布说明](docs/PUBLISH.md)。

@@ -20,6 +20,7 @@ PLUGIN_NAME = _descriptor.findtext("name").strip()
 VERSION = _descriptor.findtext("version").strip()
 BUILD = ROOT / "build"
 OFFLINE = BUILD / "offline"
+BASELINE = BUILD / "compat/RD-2024.3"
 SANDBOX = BUILD / "sandbox"
 DISTRIBUTION = BUILD / "distributions" / f"{PLUGIN}-{VERSION}.zip"
 JAR_NAME = f"{PLUGIN}/lib/{PLUGIN}.jar"
@@ -47,6 +48,8 @@ def ide_jars(rider):
 
 def run_jbr(rider, tool, workspace, args):
     # Java's @files handle the IDE's large classpath. Quote paths including spaces.
+    if tool == "java":
+        args = ["-Djava.io.tmpdir=" + workspace.as_posix(), *args]
     argfile = workspace / (tool + ".args")
     argfile.write_text("".join(f'"{arg}"\n' for arg in args), encoding="utf-8")
     subprocess.run([rider / "jbr/bin" / (tool + ".exe"), "@" + str(argfile)], cwd=ROOT, check=True)

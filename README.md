@@ -1,16 +1,36 @@
 # UE Toolkit · Rider 的 UE 工具箱
 
-在同一个工具窗口里跟踪 Unreal 构建进度、查看运行日志并定位 INI 配置。支持 Windows 上的 Rider 2024.3 至 2026.3 系列（平台 243 至 263.*），界面跟随 Rider 的语言设置，支持简体中文和英文。
+在同一个工具窗口里跟踪 Unreal 构建进度、查看运行日志并定位 INI 配置。界面跟随 Rider 的语言设置，支持简体中文和英文。
+
+<table>
+  <tr>
+    <td align="center">
+      <a href="https://plugins.jetbrains.com/embeddable/card/37376" title="查看 JetBrains 官方插件卡片">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="src/main/resources/META-INF/pluginIcon_dark.svg">
+          <img src="src/main/resources/META-INF/pluginIcon.svg" width="48" height="48" alt="UE Toolkit 官方插件卡片">
+        </picture>
+      </a>
+    </td>
+    <td>
+      <strong><a href="https://plugins.jetbrains.com/plugin/37376-ue-toolkit">UE Toolkit</a></strong> · AR_Kermit<br>
+      Rider 2024.3 – 2026.3.x · Windows
+    </td>
+    <td align="center">
+      <a href="https://plugins.jetbrains.com/embeddable/install/37376"><img src="docs/marketplace/install-to-rider.svg" width="172" height="40" alt="Install to Rider · 打开 JetBrains 官方安装按钮"></a>
+    </td>
+  </tr>
+</table>
 
 ![构建进度](docs/marketplace/screenshots/01-build.png)
 
 ## 安装与使用
 
-3.5.0 使用同一个安装包覆盖上述版本。已验证的具体构建号和测试范围见[兼容性记录](docs/COMPATIBILITY.md)。
+3.5.0 使用同一个安装包覆盖平台 243 至 263.*。已验证的具体构建号和测试范围见[兼容性记录](docs/COMPATIBILITY.md)。
 
 **从旧版迁移**  3.1.2 起插件 ID 为 `com.arkermit.uetoolkit`。Rider 会将其识别为独立插件。如果已安装 3.1.1 或更早版本，请先卸载旧版，避免工具窗口和操作重复注册。
 
-1. 打开 **Settings → Plugins → 齿轮 → Install Plugin from Disk…**，选择 `build/distributions/UEToolkit-3.5.0.zip`，按 Rider 提示重启。
+1. 点击上方 **Install to Rider** 打开 JetBrains 安装入口。若[插件市场](https://plugins.jetbrains.com/plugin/37376-ue-toolkit)尚无可安装版本，可按[离线开发](#离线开发)说明构建 ZIP，再通过 **Settings → Plugins → 齿轮 → Install Plugin from Disk…** 选择 `build/distributions/UEToolkit-3.5.0.zip`，按 Rider 提示重启。
 2. 从 **工具 → UE 工具箱**（英文界面为 **Tools → UE Toolkit**）直接打开需要的工具。也可以在 **View → Tool Windows** 中打开 UE Toolkit，或在 **Settings → Keymap** 中为各工具分配快捷键。
 3. 工具箱会在解决方案目录和下两级目录内查找 `.uproject`。点击工具箱左上角的项目名或“选择项目”，可手动指定 `.uproject`，也可选择“自动检测”恢复自动匹配。选择按 Rider 项目记忆。
 

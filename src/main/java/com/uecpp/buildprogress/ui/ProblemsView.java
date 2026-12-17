@@ -9,7 +9,7 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.uecpp.toolkit.ui.MessagePreview;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.ui.table.JBTable;
-import com.intellij.ui.JBColor;
+import com.uecpp.toolkit.ui.FilterState;
 import com.uecpp.buildprogress.UEBuildProgressService;
 import com.uecpp.buildprogress.core.BuildSnapshot;
 import com.uecpp.buildprogress.core.Diagnostic;
@@ -17,7 +17,6 @@ import com.uecpp.buildprogress.core.LogEntry.Level;
 import com.uecpp.toolkit.ui.LogStyle;
 import com.uecpp.toolkit.ui.MultiSelectFilter;
 
-import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
@@ -52,8 +51,8 @@ public final class ProblemsView extends JPanel {
     private final JBTable table = ViewControls.table(model);
     private final MultiSelectFilter<Level> severity = LogStyle.filter(this::rebuild, Level.ERROR, Level.WARNING);
     private final JBTextField contentFilter = ViewControls.search(msg("problems.search"), this::rebuild);
-    private final JCheckBox showIgnored = new JCheckBox(msg("problems.show.ignored"));
-    private final JButton reset = new JButton(msg("filter.reset"));
+    private final JCheckBox showIgnored = new JCheckBox(LogStyle.showIgnoredLabel(0));
+    private final UEBuildProgressService service;
     private final MessagePreview detail = new MessagePreview(table, msg("problems.copy"));
     private boolean updatingRows;
     private final JLabel countLabel = new JLabel();
@@ -62,19 +61,27 @@ public final class ProblemsView extends JPanel {
     private final MultiSelectFilter<String> codeFilter = MultiSelectFilter.searchable(msg("problems.code"), this::rebuild);
     private List<Diagnostic> all = new ArrayList<>();
     private int activeCount;
+    private boolean includingIgnored;
 
     public ProblemsView(UEBuildProgressService service) {
         super(new BorderLayout());
+        this.service = service;
         this.project = service.getProject();
+        var state = new FilterState(project, "problems");
+        state.bind("level", severity);
+        state.bind("file", fileFilter);
+        state.bind("plugin", pluginFilter);
+        state.bind("code", codeFilter);
+        state.bind("search", contentFilter);
+        showIgnored.setSelected(service.showIgnored());
         fileFilter.setToolTipText(msg("problems.file.tip"));
         pluginFilter.setToolTipText(msg("problems.plugin.tip"));
         codeFilter.setToolTipText(msg("problems.code.tip"));
         showIgnored.setToolTipText(msg("problems.show.ignored.tip"));
-        showIgnored.addActionListener(e -> rebuild());
-        reset.addActionListener(e -> resetFilters());
+        showIgnored.addActionListener(e -> service.setShowIgnored(showIgnored.isSelected()));
         add(ViewControls.toolbar(countLabel, severity, contentFilter, fileFilter, pluginFilter,
-                codeFilter, showIgnored, reset), BorderLayout.NORTH);
-        ViewControls.install(this, table, 3, 62, 220, 92, 570);
+                codeFilter, showIgnored), BorderLayout.NORTH);
+        ViewControls.install(this, table, 3, 74, 220, 92, 570);
         ViewControls.fitMessages(table, 3, row -> model.get(row).message);
         add(detail, BorderLayout.SOUTH);
         table.getSelectionModel().addListSelectionListener(event -> {
@@ -110,20 +117,20 @@ public final class ProblemsView extends JPanel {
         rebuild();
     }
 
-    void resetFilters() {
-        severity.reset();
-        fileFilter.reset();
-        pluginFilter.reset();
-        codeFilter.reset();
-        showIgnored.setSelected(false);
-        contentFilter.setText("");
-        rebuild();
-    }
-
     public void update(BuildSnapshot snapshot) {
-        if (snapshot.diagnostics.equals(all)) return;
+        if (snapshot.diagnostics.equals(all) && includingIgnored == service.showIgnored()) return;
+        includingIgnored = service.showIgnored();
+        showIgnored.setSelected(includingIgnored);
         all = snapshot.diagnostics;
-        activeCount = (int) all.stream().filter(item -> !item.ignored).count();
+        int ignored = 0;
+        var levels = new java.util.EnumMap<Level, Integer>(Level.class);
+        for (var item : all) {
+            if (item.ignored) ignored++;
+            if (includingIgnored || !item.ignored) levels.merge(level(item), 1, Integer::sum);
+        }
+        activeCount = all.size() - (includingIgnored ? 0 : ignored);
+        showIgnored.setText(LogStyle.showIgnoredLabel(ignored));
+        severity.setCounts(levels);
         updateCounts(fileFilter, ProblemsView::fileOf);
         updateCounts(pluginFilter, ProblemsView::pluginOf);
         updateCounts(codeFilter, ProblemsView::codeOf);
@@ -133,7 +140,7 @@ public final class ProblemsView extends JPanel {
     private void updateCounts(MultiSelectFilter<String> filter, Function<Diagnostic, String> extractor) {
         var counts = new java.util.TreeMap<String, Integer>(String.CASE_INSENSITIVE_ORDER.thenComparing(String::compareTo));
         for (var item : all) {
-            if (!item.ignored) counts.merge(extractor.apply(item), 1, Integer::sum);
+            if (includingIgnored || !item.ignored) counts.merge(extractor.apply(item), 1, Integer::sum);
         }
         filter.setCounts(counts);
     }
@@ -183,7 +190,7 @@ public final class ProblemsView extends JPanel {
         }
         String location = item.file + (item.line > 0 ? ":" + item.line : "");
         String message = (item.code.isEmpty() ? "" : item.code + "  ") + item.message;
-        detail.showMessage(location, message, item.ignored ? JBColor.GRAY : LogStyle.color(level(item)),
+        detail.showMessage(location, message, LogStyle.color(level(item)),
                 location.isEmpty() ? message : location + "\n" + message);
     }
 
@@ -192,7 +199,6 @@ public final class ProblemsView extends JPanel {
         List<Diagnostic> rows = new ArrayList<>();
         Diagnostic selection = selected();
         int selectedIndex = -1;
-        int matched = 0;
         for (Diagnostic diagnostic : all) {
             if (diagnostic.ignored && !showIgnored.isSelected()) continue;
             if (!severity.includes(level(diagnostic)) || !fileFilter.includes(fileOf(diagnostic))
@@ -202,7 +208,6 @@ public final class ProblemsView extends JPanel {
             }
             if (selection != null && selection.ignoreId().equals(diagnostic.ignoreId())) selectedIndex = rows.size();
             rows.add(diagnostic);
-            if (!diagnostic.ignored) matched++;
         }
         updatingRows = true;
         try {
@@ -215,12 +220,10 @@ public final class ProblemsView extends JPanel {
 
         boolean filtered = severity.isFiltered() || fileFilter.isFiltered() || pluginFilter.isFiltered()
                 || codeFilter.isFiltered() || !text.isEmpty();
-        reset.setEnabled(filtered || showIgnored.isSelected());
         table.getEmptyText().setText(filtered ? msg("problems.no.match")
                 : activeCount == 0 && !all.isEmpty() ? msg("problems.all.ignored") : msg("problems.none"));
         if (filtered) {
-            boolean includesIgnored = showIgnored.isSelected() && activeCount < all.size();
-            countLabel.setText(msg(includesIgnored ? "problems.active.count" : "count.shown", matched, activeCount));
+            countLabel.setText(msg("count.shown", rows.size(), activeCount));
         } else if (all.size() == com.uecpp.buildprogress.core.UbtOutputParser.MAX_DIAGNOSTICS) {
             countLabel.setText(msg("count.recent", activeCount));
         } else {
@@ -276,7 +279,7 @@ public final class ProblemsView extends JPanel {
         public Object getValueAt(int rowIndex, int columnIndex) {
             Diagnostic diagnostic = rows.get(rowIndex);
             return switch (columnIndex) {
-                case 0 -> diagnostic.ignored ? msg("problems.ignored") : "";
+                case 0 -> diagnostic.ignored ? LogStyle.IGNORED_MARK : "";
                 case 1 -> diagnostic.location();
                 case 2 -> diagnostic.code == null || diagnostic.code.isEmpty() ? "" : diagnostic.code;
                 case 3 -> ViewControls.singleLine(diagnostic.message);
@@ -301,12 +304,8 @@ public final class ProblemsView extends JPanel {
                 label.setToolTipText(diagnostic == null ? null : column == 1 ? diagnostic.file : diagnostic.message);
                 label.setIcon(null);
                 label.setHorizontalAlignment(column == 0 ? SwingConstants.CENTER : SwingConstants.LEFT);
-                if (diagnostic != null && diagnostic.ignored) {
-                    if (!selected) label.setForeground(JBColor.GRAY);
-                    if (column == 0) label.setToolTipText(LogStyle.label(level(diagnostic)));
-                    return component;
-                }
                 if (column == 0) {
+                    if (diagnostic != null) label.setToolTipText(LogStyle.levelText(level(diagnostic), diagnostic.ignored));
                     label.setIcon(diagnostic != null && diagnostic.isError() ? Icons.ERROR : Icons.WARNING);
                 }
                 if (diagnostic != null && (column == 2 || column == 3)) {

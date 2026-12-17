@@ -50,10 +50,10 @@
 
     <change-notes><![CDATA[
         <b>3.5.1</b>
-        <p>Right-click a build problem to ignore it for this project. Select “Show ignored” to review or restore
-        ignored problems. They stay out of problem counts even when visible.</p>
-        <p>右键单击构建问题可将其设为忽略，按项目保存。勾选“显示已忽略”可查看或取消忽略。
-        已忽略的问题即使显示也不计入统计。</p>
+        <p>Manage project ignore rules for build problems and runtime logs, with optional regular expressions.
+        Filters persist across builds. Visible ignored entries retain their severity and count toward totals.</p>
+        <p>在设置中管理构建问题和运行日志的项目忽略列表，支持正则表达式。重新构建后保留筛选条件。
+        显示已忽略条目时，保留原级别并正常计入统计。</p>
 
         <b>3.5.0</b>
         <p>Rider compatibility now spans 2024.3 through 2026.3 on Windows.
@@ -75,7 +75,7 @@
 
         <postStartupActivity implementation="com.uecpp.buildprogress.UEBuildStartupActivity"/>
 
-        <applicationConfigurable parentId="tools" id="com.uecpp.buildprogress.settings"
+        <projectConfigurable parentId="tools" id="com.uecpp.buildprogress.settings"
             bundle="messages.UEToolkitBundle" key="toolkit.name" instance="com.uecpp.buildprogress.settings.UEBuildConfigurable"/>
 
         <toolWindow id="UE Toolkit"

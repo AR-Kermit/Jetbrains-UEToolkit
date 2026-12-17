@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -78,7 +77,8 @@ public final class UbtOutputParser {
     // Keep full messages for display and deduplication without copying them into concatenated keys.
     private record DiagnosticKey(boolean error, String file, int line, String code, String message) {}
     private final LinkedHashMap<DiagnosticKey, Diagnostic> diagnosticsByKey = new LinkedHashMap<>();
-    private Set<String> ignoredIds = Set.of();
+    private IgnoreRules rules = IgnoreRules.EMPTY;
+    private int ignoredErrors, ignoredWarnings;
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -119,6 +119,7 @@ public final class UbtOutputParser {
         otherCount = 0;
         errors = 0;
         warnings = 0;
+        ignoredErrors = ignoredWarnings = 0;
         startMillis = -1;
         endMillis = -1;
         lastActivityMillis = -1;
@@ -378,39 +379,40 @@ public final class UbtOutputParser {
         }
         Diagnostic diagnostic = new Diagnostic(isError ? Diagnostic.Severity.ERROR : Diagnostic.Severity.WARNING,
                 cleanFile, line, cleanCode, cleanMessage, now, false);
-        diagnostic = applyIgnoreRule(diagnostic);
-        if (!diagnostic.ignored) count(diagnostic, 1);
+        diagnostic = diagnostic.withIgnored(rules.ignores(diagnostic));
+        if (isError) errors++;
+        else warnings++;
+        if (diagnostic.ignored) countIgnored(diagnostic, 1);
         diagnosticsByKey.put(key, diagnostic);
         if (diagnosticsByKey.size() > MAX_DIAGNOSTICS) diagnosticsByKey.pollFirstEntry();
         return level;
     }
 
-    private Diagnostic applyIgnoreRule(Diagnostic item) {
-        return item.withIgnored(!ignoredIds.isEmpty() && ignoredIds.contains(item.ignoreId()));
+    private void countIgnored(Diagnostic item, int delta) {
+        if (item.isError()) ignoredErrors += delta;
+        else ignoredWarnings += delta;
     }
 
-    private void count(Diagnostic item, int delta) {
-        if (item.isError()) errors += delta;
-        else warnings += delta;
-    }
-
-    synchronized void setIgnoredIds(Set<String> ids) {
-        ignoredIds = Set.copyOf(ids);
+    synchronized void setIgnoreRules(IgnoreRules rules) {
+        this.rules = rules;
         // Adjust only changed entries. The build totals also include diagnostics evicted from the table.
         diagnosticsByKey.replaceAll((key, item) -> {
-            Diagnostic updated = applyIgnoreRule(item);
-            if (updated.ignored != item.ignored) count(item, updated.ignored ? -1 : 1);
+            Diagnostic updated = item.withIgnored(rules.ignores(item));
+            if (updated.ignored != item.ignored) countIgnored(item, updated.ignored ? 1 : -1);
             return updated;
         });
     }
 
     // ---------------------------------------------------------------- snapshot
 
-    public synchronized BuildSnapshot snapshot(long now) {
+    public BuildSnapshot snapshot(long now) { return snapshot(now, false); }
+
+    synchronized BuildSnapshot snapshot(long now, boolean showIgnored) {
         List<ActionRecord> actionList = new ArrayList<>(actions);
         List<Diagnostic> diagnosticList = new ArrayList<>(diagnosticsByKey.reversed().values());
         return new BuildSnapshot(phase, title, composedSubtitle(), currentAction, statusText, upToDate, outputBinary, projectFile,
-                done, total, compileCount, linkCount, otherCount, errors, warnings,
+                done, total, compileCount, linkCount, otherCount,
+                showIgnored ? errors : errors - ignoredErrors, showIgnored ? warnings : warnings - ignoredWarnings,
                 startMillis, endMillis, computeEta(), lastLine, actionList, diagnosticList);
     }
 

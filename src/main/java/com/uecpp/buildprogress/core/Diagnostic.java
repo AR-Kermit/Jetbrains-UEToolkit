@@ -30,9 +30,13 @@ public final class Diagnostic {
         ignoreId = UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
-    /** Persist only a stable identifier, even for very long messages containing local paths. */
+    /** The full identity stays stable regardless of display formatting or occurrence count. */
     public String ignoreId() {
         return ignoreId;
+    }
+
+    public String ignoreLabel() {
+        return severity + "  " + location() + "  " + code + "  " + message;
     }
 
     Diagnostic withIgnored(boolean value) {

@@ -183,7 +183,7 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
             var toolkit = (ToolkitPanel) window.getContentManager().getSelectedContent().getComponent();
             verifyIgnore(toolkit, service);
             verifySettingsAndLog(service);
-            verifyColoredLog();
+            verifyColoredLog(project);
             verifyBuildState(project);
 
             BuildSnapshot done = service.snapshot();
@@ -311,6 +311,44 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
         }, () -> {
             var table = visible(toolkit, javax.swing.JTable.class);
             expect("runtime log", table.getRowCount() == 18);
+            var form = new com.uecpp.buildprogress.settings.UEBuildConfigurable(service.getProject());
+            try {
+                var page = form.createComponent();
+                button(page, "ignore.add").doClick(0);
+                var rules = UIUtil.findComponentOfType(page, javax.swing.JTable.class);
+                if (rules.isEditing()) rules.getCellEditor().cancelCellEditing();
+                rules.setValueAt(ToolkitBundle.msg("page.runtime"), 0, 0);
+                rules.setValueAt("^LogStream.*$", 0, 1);
+                rules.setValueAt(true, 0, 2);
+                form.apply();
+                expect("runtime regex applied to current log", table.getRowCount() == 15);
+                expect("runtime counts entries, not matching rules",
+                        hasCount(visiblePage(table), ToolkitBundle.msg("problems.show.ignored"), 3)
+                        && hasCount(options(visiblePage(table), "column.level"), LogStyle.label(Level.ERROR), 0));
+                rules.setRowSelectionInterval(0, 0);
+                button(page, "ignore.remove").doClick(0);
+                form.apply();
+                expect("runtime regex removal restores all rows", table.getRowCount() == 18);
+            } catch (com.intellij.openapi.options.ConfigurationException ex) {
+                throw new AssertionError(ex);
+            } finally {
+                form.disposeUIResources();
+            }
+            problemMenu(table, 14, "runtime.ignore");
+            expect("runtime ignore hides row", table.getRowCount() == 17);
+            toggle((javax.swing.JPanel) visiblePage(table), ToolkitBundle.msg("problems.show.ignored"));
+            expect("runtime show ignored preserves level and color", table.getRowCount() == 18
+                    && table.getValueAt(14, 0).equals(LogStyle.levelText(Level.ERROR, true))
+                    && cell(table, 14, 3).equals(LogStyle.color(Level.ERROR)));
+            expect("runtime level counts include shown ignored lines",
+                    hasCount(visiblePage(table), ToolkitBundle.msg("problems.show.ignored"), 1)
+                    && hasCount(options(visiblePage(table), "column.level"), LogStyle.label(Level.ERROR), 1));
+            expect("shown ignored logs count toward category totals",
+                    UIUtil.findComponentsOfType(options(visiblePage(table), "column.category"), javax.swing.JCheckBox.class)
+                            .stream().anyMatch(box -> box.getText().equals("LogStreaming  (3)")));
+            problemMenu(table, 14, "runtime.unignore");
+            toggle((javax.swing.JPanel) visiblePage(table), ToolkitBundle.msg("problems.show.ignored"));
+            expect("runtime unignore restores row", table.getRowCount() == 18);
             table.setRowSelectionInterval(14, 14);
             screenshot(toolkit, "runtime");
             var detail = visible(visiblePage(table), javax.swing.JTextArea.class);
@@ -411,6 +449,12 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
 
     private static javax.swing.JPanel options(Component panel, String key) {
         return ((MultiSelectFilter<?>) button(panel, key)).createOptions();
+    }
+
+    private static boolean hasCount(Component panel, String title, long count) {
+        String expected = title + "  (" + count + ")";
+        return UIUtil.findComponentsOfType((javax.swing.JComponent) panel, javax.swing.JCheckBox.class).stream()
+                .anyMatch(box -> expected.equals(box.getText()));
     }
 
     private static void toggle(javax.swing.JPanel choices, String text) {
@@ -521,6 +565,8 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
             var actions = visible(panel, com.uecpp.buildprogress.ui.ActionsView.class);
             var actionTable = visible(actions, javax.swing.JTable.class);
             var actionOptions = options(actions, "column.level");
+            expect("action level count", hasCount(actionOptions, LogStyle.label(Level.WARNING),
+                    service.snapshot().actions.stream().filter(action -> action.level == Level.WARNING).count()));
             button(actionOptions, "filter.hide.all").doClick(0);
             toggle(actionOptions, LogStyle.label(Level.WARNING));
             toggle(actionOptions, LogStyle.label(Level.ERROR));
@@ -587,6 +633,8 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
         expect("right click ignores only the clicked row", service.snapshot().diagnostics.get(1).ignored
                 && !service.snapshot().diagnostics.getFirst().ignored && table.getRowCount() == 117
                 && service.snapshot().warningCount == 117 && tabs.getTitleAt(1).endsWith("117"));
+        expect("problem counts exclude hidden warnings", hasCount(problems, ToolkitBundle.msg("problems.show.ignored"), 1)
+                && hasCount(options(problems, "column.level"), LogStyle.label(Level.WARNING), 117));
         var restored = new UEBuildProgressService(service.getProject());
         try {
             restored.consume(readSample(), System.currentTimeMillis());
@@ -596,23 +644,60 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
             restored.dispose();
         }
         toggle(problems, ToolkitBundle.msg("problems.show.ignored"));
-        expect("show ignored leaves it uncounted", table.getRowCount() == 118
-                && table.getValueAt(1, 0).equals(ToolkitBundle.msg("problems.ignored"))
-                && service.snapshot().warningCount == 117);
+        expect("show ignored preserves severity, color and counts", table.getRowCount() == 118
+                && table.getValueAt(1, 0).equals(LogStyle.IGNORED_MARK)
+                && ((javax.swing.JLabel) table.prepareRenderer(table.getCellRenderer(1, 0), 1, 0)).getIcon() != null
+                && cell(table, 1, 3).equals(LogStyle.color(Level.WARNING))
+                && service.snapshot().warningCount == 118 && tabs.getTitleAt(1).endsWith("118"));
+        expect("shown ignored warning retains its level count",
+                hasCount(problems, ToolkitBundle.msg("problems.show.ignored"), 1)
+                && hasCount(options(problems, "column.level"), LogStyle.label(Level.WARNING), 118)
+                && hasCount(options(problems, "column.level"), LogStyle.label(Level.ERROR), 0));
         screenshot(toolkit, "ignored");
         var query = visible(problems, com.intellij.ui.components.JBTextField.class);
         query.setText("C4996");
-        long active = service.snapshot().diagnostics.stream().filter(d -> d.code.equals("C4996") && !d.ignored).count();
-        expect("matching and code counts exclude visible ignored problems",
+        long active = service.snapshot().diagnostics.stream().filter(d -> d.code.equals("C4996")).count();
+        expect("matching and code counts include visible ignored problems",
                 UIUtil.findComponentsOfType(problems, javax.swing.JLabel.class).stream().anyMatch(label ->
-                        ToolkitBundle.msg("problems.active.count", active, 117).equals(label.getText()))
+                        ToolkitBundle.msg("count.shown", active, 118).equals(label.getText()))
                 && UIUtil.findComponentsOfType(options(problems, "problems.code"), javax.swing.JCheckBox.class)
                         .stream().anyMatch(box -> box.getText().equals("C4996  (" + active + ")")));
-        button(problems, "filter.reset").doClick(0);
-        expect("reset hides ignored without forgetting it", table.getRowCount() == 117);
-        toggle(problems, ToolkitBundle.msg("problems.show.ignored"));
+        var codes = options(problems, "problems.code");
+        button(codes, "filter.hide.all").doClick(0);
+        toggle(codes, "C4996");
+        long now = System.currentTimeMillis();
+        service.newFile(now);
+        service.consume(readSample(), now);
+        // Force the queued build refresh synchronously while this test owns the EDT.
+        var first = service.snapshot().diagnostics.getFirst();
+        service.setIgnored(first, true);
+        service.setIgnored(first, false);
+        toolkit.selectBuild(UEBuildProgressService.View.PROBLEMS);
+        layoutTree(toolkit);
+        expect("rebuild preserves search, ignored rows and totals", query.getText().equals("C4996")
+                && table.getRowCount() == active && service.snapshot().warningCount == 118
+                && service.snapshot().diagnostics.get(1).ignored);
+        var reopened = new UEBuildPanel(service);
+        try {
+            reopened.select(UEBuildProgressService.View.ACTIONS);
+            var actions = visible(reopened, com.uecpp.buildprogress.ui.ActionsView.class);
+            var actionRows = visible(actions, javax.swing.JTable.class);
+            expect("reopened actions restore levels", actionRows.getRowCount() > 0
+                    && actionRows.getRowCount() < service.snapshot().actions.size());
+            reopened.select(UEBuildProgressService.View.PROBLEMS);
+            var restoredView = visible(reopened, ProblemsView.class);
+            expect("reopened problems restore search and ignored visibility",
+                    visible(restoredView, com.intellij.ui.components.JBTextField.class).getText().equals("C4996")
+                    && visible(restoredView, javax.swing.JTable.class).getRowCount() == active);
+        } finally {
+            reopened.dispose();
+        }
+        query.setText("");
+        expect("code selection survives rebuild", table.getRowCount() == active);
+        button(options(problems, "problems.code"), "filter.show.all").doClick(0);
         problemMenu(table, 1, "problems.unignore");
         toggle(problems, ToolkitBundle.msg("problems.show.ignored"));
+        expect("cleared ignored count", hasCount(problems, ToolkitBundle.msg("problems.show.ignored"), 0));
         expect("restore clicked problem", table.getRowCount() == 118 && service.snapshot().warningCount == 118
                 && tabs.getTitleAt(1).endsWith("118") && table.getSelectedRow() == 1);
         toolkit.selectBuild(UEBuildProgressService.View.ACTIONS);
@@ -644,11 +729,11 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
         }
     }
 
-    private static void verifySettingsAndLog(UEBuildProgressService service) throws javax.swing.text.BadLocationException {
-        var form = new com.uecpp.buildprogress.settings.UEBuildConfigurable();
+    private static void verifySettingsAndLog(UEBuildProgressService service) throws Exception {
+        var project = service.getProject();
+        var form = new com.uecpp.buildprogress.settings.UEBuildConfigurable(project);
         var page = form.createComponent();
         expect("settings reset", !form.isModified());
-        capture(page, new File(System.getProperty(IMAGE_FILE)).getParent() + "/settings.png", "settings");
         var autoOpen = UIUtil.findComponentOfType(page, javax.swing.JCheckBox.class);
         boolean original = autoOpen.isSelected();
         autoOpen.setSelected(!original);
@@ -657,8 +742,44 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
         expect("settings apply", UEBuildSettings.getInstance().getState().autoOpen != original);
         autoOpen.setSelected(original);
         form.apply();
+        var rules = UIUtil.findComponentOfType(page, javax.swing.JTable.class);
+        button(page, "ignore.add").doClick(0);
+        if (rules.isEditing()) rules.getCellEditor().cancelCellEditing();
+        rules.setValueAt("[", 0, 1);
+        rules.setValueAt(true, 0, 2);
+        try {
+            form.apply();
+            throw new AssertionError("invalid regex accepted");
+        } catch (com.intellij.openapi.options.ConfigurationException expected) {
+            expect("invalid regex leaves rules unchanged", service.ignoreRules().entries().isEmpty());
+        }
+        rules.setValueAt("^C499[6]$", 0, 1);
+        form.apply();
+        var ruleSearch = UIUtil.findComponentOfType(page, com.intellij.ui.components.JBTextField.class);
+        ruleSearch.setText("c499[");
+        expect("literal search of regex fragments does not change rules", rules.getRowCount() == 1 && !form.isModified());
+        capture(page, new File(System.getProperty(IMAGE_FILE)).getParent() + "/settings.png", "settings");
+        ruleSearch.setText("no_such_rule");
+        expect("zero search results preserve all rules", rules.getRowCount() == 0 && !form.isModified());
+        button(page, "ignore.add").doClick(0);
+        if (rules.isEditing()) rules.getCellEditor().cancelCellEditing();
+        expect("adding a rule reveals new row", rules.getRowCount() == 2);
+        rules.setValueAt("TestRule", 1, 1);
+        ruleSearch.setText("testrule");
+        expect("rule search finds second row", rules.getRowCount() == 1 && rules.convertRowIndexToModel(0) == 1);
+        rules.setRowSelectionInterval(0, 0);
+        button(page, "ignore.remove").doClick(0);
+        ruleSearch.setText("");
+        expect("filtered deletion preserves unrelated rule", rules.getRowCount() == 1
+                && "^C499[6]$".equals(rules.getValueAt(0, 1)) && !form.isModified());
+        expect("settings update existing problems", service.snapshot().warningCount < 118);
+        form.reset();
+        rules.setRowSelectionInterval(0, 0);
+        button(page, "ignore.remove").doClick(0);
+        form.apply();
+        expect("removing rule restores totals", service.snapshot().warningCount == 118);
         form.disposeUIResources();
-        var log = new com.uecpp.buildprogress.ui.LogView();
+        var log = new com.uecpp.buildprogress.ui.LogView(project);
         var entries = service.logEntries();
         log.update(entries.subList(0, 10));
         log.update(entries.subList(0, 20));
@@ -673,10 +794,15 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
         expect("filtered log evicts expired matches", area.getText().isEmpty());
         search.setText("Result: Succeeded");
         expect("filtered count and results", area.getText().lines().count() == 1 && area.getText().contains("Result: Succeeded"));
+        var restoredLog = new com.uecpp.buildprogress.ui.LogView(project);
+        restoredLog.update(entries);
+        expect("reopened build log restores search",
+                UIUtil.findComponentOfType(restoredLog, javax.swing.JTextPane.class).getText().lines().count() == 1);
+        search.setText("");
     }
 
-    private static void verifyColoredLog() {
-        var log = new com.uecpp.buildprogress.ui.LogView();
+    private static void verifyColoredLog(Project project) {
+        var log = new com.uecpp.buildprogress.ui.LogView(project);
         var pane = UIUtil.findComponentOfType(log, javax.swing.JTextPane.class);
         var levels = options(log, "column.level");
         button(levels, "filter.hide.all").doClick(0);
@@ -687,11 +813,16 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
         log.update(entries.subList(0, 2));
         log.update(entries);
         var doc = pane.getStyledDocument();
+        expect("live level menu counts appended rows including unchecked levels",
+                hasCount(levels, LogStyle.label(Level.INFO), 1) && hasCount(levels, LogStyle.label(Level.WARNING), 1)
+                && hasCount(levels, LogStyle.label(Level.ERROR), 1) && hasCount(levels, LogStyle.label(Level.DEBUG), 1));
         expect("two build log levels", pane.getText().lines().toList().equals(List.of("warn", "failure")));
         expect("styled build log appends warning and error",
                 doc.getForeground(doc.getCharacterElement(0).getAttributes()).equals(LogStyle.color(Level.WARNING))
                 && doc.getForeground(doc.getCharacterElement(doc.getLength() - 2).getAttributes()).equals(LogStyle.color(Level.ERROR)));
         log.update(entries.subList(2, 4));
+        expect("level totals update on eviction", hasCount(levels, LogStyle.label(Level.INFO), 0)
+                && hasCount(levels, LogStyle.label(Level.WARNING), 0) && hasCount(levels, LogStyle.label(Level.ERROR), 1));
         expect("styles survive eviction", pane.getText().strip().equals("failure")
                 && doc.getForeground(doc.getCharacterElement(0).getAttributes()).equals(LogStyle.color(Level.ERROR)));
         button(levels, "filter.show.all").doClick(0);

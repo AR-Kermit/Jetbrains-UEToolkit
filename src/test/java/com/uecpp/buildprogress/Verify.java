@@ -126,7 +126,7 @@ public final class Verify {
                     case "notificationGroup":
                         notificationId = element.getAttribute("id");
                         break;
-                    case "applicationConfigurable":
+                    case "projectConfigurable":
                         configurable = element.getAttribute("instance");
                         break;
                     case "statusBarWidgetFactory":
@@ -169,7 +169,8 @@ public final class Verify {
         Class<?> configurableClass = load(configurable, classesDir);
         check("configurable implements the EP interface",
                 com.intellij.openapi.options.Configurable.class.isAssignableFrom(configurableClass));
-        newInstance(configurableClass, "configurable");
+        check("project configurable takes a Project",
+                Modifier.isPublic(configurableClass.getConstructor(com.intellij.openapi.project.Project.class).getModifiers()));
 
         Class<?> toolWindowClass = load(toolWindowFactory, classesDir);
         check("tool window factory implements the EP interface",

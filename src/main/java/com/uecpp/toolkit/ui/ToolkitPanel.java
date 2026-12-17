@@ -90,7 +90,7 @@ public final class ToolkitPanel extends JPanel implements Disposable, DataProvid
         this.service = service;
         project = service.getProject();
         build = new UEBuildPanel(service);
-        runtime = new RuntimePage(project);
+        runtime = new RuntimePage(service);
         config = new ConfigPage(project, this::reload);
         host.add(build, Page.BUILD.name());
         host.add(runtime, Page.RUNTIME.name());

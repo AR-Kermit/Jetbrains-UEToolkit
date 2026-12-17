@@ -6,6 +6,8 @@ import com.intellij.ui.table.JBTable;
 import com.uecpp.buildprogress.core.ActionRecord;
 import com.uecpp.buildprogress.core.BuildSnapshot;
 import com.uecpp.buildprogress.core.Fmt;
+import com.intellij.openapi.project.Project;
+import com.uecpp.toolkit.ui.FilterState;
 import com.uecpp.toolkit.ui.LogStyle;
 import com.uecpp.toolkit.ui.MultiSelectFilter;
 import com.uecpp.buildprogress.core.LogEntry.Level;
@@ -33,8 +35,12 @@ public final class ActionsView extends JPanel {
     private final JLabel countLabel = new JLabel();
     private final TableRowSorter<Model> sorter = new TableRowSorter<>(model);
 
-    public ActionsView() {
+    public ActionsView(Project project) {
         super(new BorderLayout());
+        var state = new FilterState(project, "actions");
+        state.bind("type", type);
+        state.bind("level", severity);
+        state.bind("search", search);
         type.addActionListener(e -> applyFilter());
         add(ViewControls.toolbar(countLabel, type, severity, search), BorderLayout.NORTH);
         table.setRowSorter(sorter);
@@ -45,17 +51,14 @@ public final class ActionsView extends JPanel {
         ViewControls.install(this, table, 2, 66, 176, 500, 100, 90);
     }
 
-    void resetFilters() {
-        severity.reset();
-        search.setText("");
-        type.setSelectedIndex(0);
-    }
-
     public void update(BuildSnapshot snapshot) {
         if (model.rows.equals(snapshot.actions)) {
             if (snapshot.actions.isEmpty()) applyFilter();
             return;
         }
+        var levels = new java.util.EnumMap<Level, Integer>(Level.class);
+        for (var action : snapshot.actions) levels.merge(action.level, 1, Integer::sum);
+        severity.setCounts(levels);
         model.set(snapshot.actions);
         applyFilter();
     }

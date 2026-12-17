@@ -24,6 +24,7 @@ public final class ParserReplayTest {
         parseActionVariants();
         parseDiagnostics();
         ignoreDiagnostics();
+        ignorePatterns();
         parseTotalsAndResults();
         testBuildBoundaries();
 
@@ -183,6 +184,49 @@ public final class ParserReplayTest {
         check("rounding cannot imply completion", "99%".equals(Fmt.percent(.999)), "premature 100%");
     }
 
+    private static void setIgnoredIds(BuildTracker tracker, Set<String> ids) {
+        tracker.setIgnoreRules(new IgnoreRules(ids.stream().map(IgnoreRules.Rule::decode).toList()));
+    }
+
+    private static void ignorePatterns() {
+        var code = new IgnoreRules.Rule(IgnoreRules.Scope.BUILD, IgnoreRules.Kind.REGEX, "", "^C49\\d{2}$");
+        var category = new IgnoreRules.Rule(IgnoreRules.Scope.RUNTIME, IgnoreRules.Kind.TEXT, "", "Log.Test");
+        var common = new IgnoreRules.Rule(IgnoreRules.Scope.BOTH, IgnoreRules.Kind.TEXT, "", "test: [abc]");
+        var rules = new IgnoreRules(List.of(code, category, common));
+        check("rule round trip", rules.entries().stream().allMatch(rule ->
+                IgnoreRules.Rule.decode(rule.encode()).equals(rule)), "pattern or scope changed");
+        var expensive = new IgnoreRules(List.of(new IgnoreRules.Rule(
+                IgnoreRules.Scope.RUNTIME, IgnoreRules.Kind.REGEX, "", "(a+)+$")));
+        check("excessive regex backtracking leaves log visible",
+                !expensive.ignoresRuntime("id", "Other", "a".repeat(2000) + "!"), "regex did not stop");
+        var tracker = new BuildTracker();
+        tracker.setIgnoreRules(rules);
+        tracker.logLine("[1/2] Compile File.cpp", 1);
+        tracker.logLine("File.cpp(1): warning C4996: old API", 2);
+        tracker.logLine("File.cpp(2): error C1000: TEST: [abc]", 3);
+        tracker.logLine("Warning: Log.Test", 4);
+        check("scoped text and pattern rules", tracker.snapshot(4).errorCount == 0
+                && tracker.snapshot(4).warningCount == 1, "incorrect build matches");
+        tracker.setShowIgnored(true);
+        check("visible ignored rows retain original counts", tracker.snapshot(4).errorCount == 1
+                && tracker.snapshot(4).warningCount == 2, "missing visible rows");
+        tracker.newFile(5);
+        tracker.logLine("[1/2] Compile File.cpp", 6);
+        tracker.logLine("File.cpp(1): warning C4996: old API", 7);
+        var item = tracker.snapshot(7).diagnostics.getFirst();
+        check("show ignored survives rebuild", item.ignored && tracker.snapshot(7).warningCount == 1,
+                "lost visibility or rule");
+        tracker.setShowIgnored(false);
+        check("hide ignored after rebuild", tracker.snapshot(8).warningCount == 0, "ignored warning counted");
+        var exception = rules.withOverride(IgnoreRules.Scope.BUILD, item.ignoreId(), "old API", false, true);
+        tracker.setIgnoreRules(exception);
+        check("unignore exact match under a broader rule", tracker.snapshot(9).warningCount == 1
+                && !tracker.snapshot(9).diagnostics.getFirst().ignored, "exception not applied");
+        check("runtime scope, literal punctuation and case", rules.ignoresRuntime("id", "Log.Test", "other")
+                && rules.ignoresRuntime("id", "Other", "Test: [ABC]")
+                && !rules.ignoresRuntime("id", "LogXTest", "C4996"), "incorrect runtime matches");
+    }
+
     private static void ignoreDiagnostics() {
         BuildTracker tracker = new BuildTracker();
         String warning = "Source/A.cpp(3): warning C4996: deprecated";
@@ -194,7 +238,7 @@ public final class ParserReplayTest {
         BuildSnapshot original = tracker.snapshot(5);
         String warningId = original.diagnostics.getLast().ignoreId();
         String errorId = original.diagnostics.getFirst().ignoreId();
-        tracker.setIgnoredIds(Set.of(warningId, errorId));
+        setIgnoredIds(tracker, Set.of(warningId, errorId));
         tracker.logLine(warning, 6);
         tracker.logLine("Result: Failed", 7);
         BuildSnapshot filtered = tracker.snapshot(7);
@@ -207,7 +251,7 @@ public final class ParserReplayTest {
                 && tracker.logRing().size() == 7, "lost original data");
         tracker.newFile(8);
         tracker.logLine(warning, 9);
-        tracker.setIgnoredIds(Set.of(warningId));
+        setIgnoredIds(tracker, Set.of(warningId));
         check("restore after finish", tracker.snapshot(9).errorCount == 1, "error not counted");
         tracker.logLine("[1/2] Compile A.cpp", 10);
         check("ignore carries over to next build preamble", tracker.snapshot(10).warningCount == 0
@@ -216,10 +260,14 @@ public final class ParserReplayTest {
             tracker.logLine("Warning: unique " + i, 11 + i);
         }
         BuildSnapshot full = tracker.snapshot(3000);
-        tracker.setIgnoredIds(Set.of(full.diagnostics.getFirst().ignoreId()));
+        setIgnoredIds(tracker, Set.of(full.diagnostics.getFirst().ignoreId()));
         check("ignore keeps totals beyond the table limit", full.diagnostics.size() == UbtOutputParser.MAX_DIAGNOSTICS
                 && tracker.snapshot(3001).warningCount == UbtOutputParser.MAX_DIAGNOSTICS, "evicted count lost");
-        tracker.setIgnoredIds(Set.of());
+        tracker.setShowIgnored(true);
+        check("show ignored includes evicted diagnostics", tracker.snapshot(3001).warningCount
+                == UbtOutputParser.MAX_DIAGNOSTICS + 2, "evicted ignored count lost");
+        tracker.setShowIgnored(false);
+        setIgnoredIds(tracker, Set.of());
         check("restore counts once", tracker.snapshot(3002).warningCount == UbtOutputParser.MAX_DIAGNOSTICS + 1,
                 "unexpected restored count");
     }

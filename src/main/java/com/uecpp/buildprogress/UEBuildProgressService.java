@@ -9,6 +9,9 @@ import com.intellij.util.concurrency.AppExecutorUtil;
 import com.uecpp.buildprogress.core.BuildSnapshot;
 import com.uecpp.buildprogress.core.BuildTracker;
 import com.uecpp.buildprogress.core.Diagnostic;
+import com.uecpp.buildprogress.core.IgnoreRules;
+import com.uecpp.buildprogress.core.IgnoreRules.Scope;
+import com.uecpp.toolkit.model.RuntimeLog;
 import com.uecpp.buildprogress.core.LogEntry;
 import com.uecpp.buildprogress.core.UbtLogTailer;
 import com.uecpp.buildprogress.core.UbtOutputParser;
@@ -20,9 +23,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +38,7 @@ public final class UEBuildProgressService implements Disposable {
     public enum View { ACTIONS, PROBLEMS, LOG }
 
     private static final Logger LOG = Logger.getInstance(UEBuildProgressService.class);
+    private static final String SHOW_IGNORED = "com.uecpp.toolkit.filters.problems.showIgnored";
     private static final String IGNORED_PROBLEMS = "com.uecpp.toolkit.ignoredProblems";
     private static final Pattern PROJECT_ARGUMENT =
             Pattern.compile("(?i)^Resolved project argument (.+?) to (.+)$");
@@ -45,7 +47,8 @@ public final class UEBuildProgressService implements Disposable {
 
     private final Project project;
     private final BuildTracker tracker = new BuildTracker();
-    private final Set<String> ignoredIds = new LinkedHashSet<>();
+    private IgnoreRules rules = IgnoreRules.EMPTY;
+    private boolean showIgnored;
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
     private final AtomicBoolean renderQueued = new AtomicBoolean();
 
@@ -65,10 +68,23 @@ public final class UEBuildProgressService implements Disposable {
 
     public UEBuildProgressService(Project project) {
         this.project = project;
-        List<String> saved = PropertiesComponent.getInstance(project).getList(IGNORED_PROBLEMS);
+        var storage = PropertiesComponent.getInstance(project);
+        showIgnored = storage.getBoolean(SHOW_IGNORED, false);
+        tracker.setShowIgnored(showIgnored);
+        List<String> saved = storage.getList(IGNORED_PROBLEMS);
         if (saved != null) {
-            ignoredIds.addAll(saved);
-            tracker.setIgnoredIds(ignoredIds);
+            var entries = new java.util.ArrayList<IgnoreRules.Rule>();
+            for (String value : saved) {
+                try {
+                    var rule = IgnoreRules.Rule.decode(value);
+                    if (rule.kind() == IgnoreRules.Kind.REGEX) rule.compile();
+                    entries.add(rule);
+                } catch (IllegalArgumentException e) {
+                    LOG.warn("Skipping invalid UE Toolkit ignore rule");
+                }
+            }
+            rules = new IgnoreRules(entries);
+            tracker.setIgnoreRules(rules);
         }
         Path path = unrealBuildToolLogPath();
         if (project.isDefault() || path == null || Boolean.getBoolean("uebuildprogress.selftest")) {
@@ -160,13 +176,35 @@ public final class UEBuildProgressService implements Disposable {
         }
     }
 
-    /** Apply a context-menu action immediately on the EDT, even after polling has stopped. */
-    public void setIgnored(Diagnostic item, boolean ignored) {
-        String id = item.ignoreId();
-        boolean changed = ignored ? ignoredIds.add(id) : ignoredIds.remove(id);
-        if (!changed) return;
-        PropertiesComponent.getInstance(project).setList(IGNORED_PROBLEMS, List.copyOf(ignoredIds));
-        tracker.setIgnoredIds(ignoredIds);
+    public boolean showIgnored() { return showIgnored; }
+
+    public void setShowIgnored(boolean show) {
+        if (showIgnored == show) return;
+        showIgnored = show;
+        PropertiesComponent.getInstance(project).setValue(SHOW_IGNORED, show, false);
+        tracker.setShowIgnored(show);
+        updateSnapshot(System.currentTimeMillis());
+        fireChanged();
+    }
+
+    public IgnoreRules ignoreRules() { return rules; }
+
+    public void setIgnored(Diagnostic item, boolean ignore) {
+        setIgnoreRules(rules.withOverride(Scope.BUILD, item.ignoreId(), item.ignoreLabel(), ignore, rules.matchesBuild(item)));
+    }
+
+    public void setIgnored(RuntimeLog.Line line, boolean ignore) {
+        String label = line.level() + "  " + line.category() + "  " + line.message();
+        setIgnoreRules(rules.withOverride(Scope.RUNTIME, line.ignoreId(), label, ignore,
+                rules.matchesRuntime(line.category(), line.message())));
+    }
+
+    public void setIgnoreRules(IgnoreRules next) {
+        if (rules.entries().equals(next.entries())) return;
+        rules = next;
+        PropertiesComponent.getInstance(project).setList(IGNORED_PROBLEMS,
+                rules.entries().stream().map(IgnoreRules.Rule::encode).toList());
+        tracker.setIgnoreRules(rules);
         updateSnapshot(System.currentTimeMillis());
         fireChanged();
     }

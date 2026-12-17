@@ -2,8 +2,6 @@ package com.uecpp.buildprogress.core;
 
 import com.uecpp.buildprogress.core.UbtOutputParser.Phase;
 
-import java.util.Set;
-
 /**
  * Follows a single UBT log. A new file can be a query or project generation.
  * Stage its preamble separately, then publish it only after seeing a build marker.
@@ -22,18 +20,21 @@ public final class BuildTracker {
 
     private Run current = new Run();
     private Run incoming = new Run();
-    private Set<String> ignoredIds = Set.of();
+    private IgnoreRules rules = IgnoreRules.EMPTY;
+    private boolean showIgnored;
 
-    public synchronized void setIgnoredIds(Set<String> ids) {
-        ignoredIds = Set.copyOf(ids);
-        current.parser.setIgnoredIds(ignoredIds);
-        if (incoming != current) incoming.parser.setIgnoredIds(ignoredIds);
+    public synchronized void setIgnoreRules(IgnoreRules rules) {
+        this.rules = rules;
+        current.parser.setIgnoreRules(rules);
+        if (incoming != current) incoming.parser.setIgnoreRules(rules);
     }
+
+    public synchronized void setShowIgnored(boolean show) { showIgnored = show; }
 
     public synchronized void newFile(long now) {
         if (isTracking()) incomplete(now);
         incoming = new Run();
-        incoming.parser.setIgnoredIds(ignoredIds);
+        incoming.parser.setIgnoreRules(rules);
     }
 
     public synchronized LogEvent logJsonLine(String raw, long now) {
@@ -79,6 +80,6 @@ public final class BuildTracker {
     }
 
     public synchronized BuildSnapshot snapshot(long now) {
-        return current.parser.snapshot(now);
+        return current.parser.snapshot(now, showIgnored);
     }
 }

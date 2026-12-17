@@ -12,6 +12,16 @@ import java.util.List;
 public final class LogStyle {
     private LogStyle() {}
 
+    public static final String IGNORED_MARK = "⊘";
+
+    public static String showIgnoredLabel(int count) {
+        return msg("problems.show.ignored") + "  (" + count + ")";
+    }
+
+    public static String levelText(Level level, boolean ignored) {
+        return label(level) + (ignored ? "  " + IGNORED_MARK : "");
+    }
+
     public static Color color(Level level) {
         return switch (level) {
             case ERROR -> Controls.ERROR;

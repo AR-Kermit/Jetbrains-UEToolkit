@@ -7,6 +7,8 @@ import com.intellij.util.ui.JBUI;
 import com.uecpp.buildprogress.core.Fmt;
 import com.uecpp.buildprogress.core.LogEntry;
 import com.uecpp.buildprogress.core.LogEntry.Level;
+import com.intellij.openapi.project.Project;
+import com.uecpp.toolkit.ui.FilterState;
 import com.uecpp.toolkit.ui.LogStyle;
 import com.uecpp.toolkit.ui.MultiSelectFilter;
 
@@ -38,11 +40,16 @@ public final class LogView extends JPanel {
     private final JCheckBox follow = new JCheckBox(msg("log.follow"), true);
     private final JLabel countLabel = new JLabel();
     private List<LogEntry> previous = List.of();
+    private final java.util.EnumMap<Level, Integer> counts = new java.util.EnumMap<>(Level.class);
     private int matches;
     private final ArrayDeque<Integer> lengths = new ArrayDeque<>();
 
-    public LogView() {
+    public LogView(Project project) {
         super(new BorderLayout());
+        var state = new FilterState(project, "log");
+        state.bind("level", level);
+        state.bind("follow", follow);
+        state.bind("search", search);
         level.setToolTipText(msg("log.filter"));
         follow.addActionListener(e -> scrollToEnd());
         add(ViewControls.toolbar(countLabel, level, search, follow), BorderLayout.NORTH);
@@ -53,13 +60,6 @@ public final class LogView extends JPanel {
             caret.setUpdatePolicy(javax.swing.text.DefaultCaret.NEVER_UPDATE);
         }
         add(new JBScrollPane(area), BorderLayout.CENTER);
-    }
-
-    void resetFilters() {
-        previous = List.of();
-        search.setText("");
-        level.reset();
-        filterChanged();
     }
 
     private void filterChanged() {
@@ -80,6 +80,7 @@ public final class LogView extends JPanel {
     private void render(List<LogEntry> entries, int start) {
         String query = search.getText().trim().toLowerCase(Locale.ROOT);
         if (start == 0) {
+            counts.clear();
             matches = 0;
             lengths.clear();
         }
@@ -87,18 +88,22 @@ public final class LogView extends JPanel {
         int drop = 0;
         if (start > 0) {
             for (int i = 0; i < previous.size() - start; i++) {
-                if (!accept(previous.get(i), query)) continue;
+                LogEntry expired = previous.get(i);
+                counts.merge(expired.level, -1, Integer::sum);
+                if (!accept(expired, query)) continue;
                 if (matches == lengths.size()) drop += lengths.removeFirst();
                 matches--;
             }
         }
         for (int i = start; i < entries.size(); i++) {
             LogEntry entry = entries.get(i);
+            counts.merge(entry.level, 1, Integer::sum);
             if (!accept(entry, query)) continue;
             matches++;
             pending.addLast(entry);
             if (pending.size() > MAX_DISPLAYED_LINES) pending.removeFirst();
         }
+        level.setCounts(counts);
         while (lengths.size() + pending.size() > MAX_DISPLAYED_LINES) drop += lengths.removeFirst();
         StyledDocument doc = area.getStyledDocument();
         try {

@@ -3,6 +3,8 @@ package com.uecpp.buildprogress.settings;
 import static com.uecpp.toolkit.ToolkitBundle.msg;
 
 import com.intellij.openapi.options.Configurable;
+import com.intellij.openapi.options.ConfigurationException;
+import com.intellij.openapi.project.Project;
 import com.uecpp.toolkit.ui.ToolkitPanel.Page;
 import com.intellij.ui.TitledSeparator;
 import com.intellij.ui.components.JBCheckBox;
@@ -17,8 +19,15 @@ import javax.swing.JComponent;
 import javax.swing.JPanel;
 import java.nio.file.Path;
 
-/** Application settings. Widgets are only created when the configurable is opened. */
+/** Application preferences and project-specific ignore rules. Widgets are only created when the configurable is opened. */
 public final class UEBuildConfigurable implements Configurable {
+    private final Project project;
+    private IgnoreListEditor ignoreList;
+
+    public UEBuildConfigurable(Project project) { this.project = project; }
+
+    private UEBuildProgressService service() { return UEBuildProgressService.getInstance(project); }
+
     private JBCheckBox autoOpen, failures, eta;
     private JComboBox<Page> startPage;
     private JComboBox<String> page, notifications;
@@ -28,6 +37,7 @@ public final class UEBuildConfigurable implements Configurable {
 
     @Override
     public JComponent createComponent() {
+        ignoreList = new IgnoreListEditor(project);
         startPage = new JComboBox<>(Page.values());
         autoOpen = new JBCheckBox(msg("settings.auto.open"));
         failures = new JBCheckBox(msg("settings.failure"));
@@ -52,7 +62,9 @@ public final class UEBuildConfigurable implements Configurable {
                 .addComponent(new TitledSeparator(msg("settings.log")), 16)
                 .addComponent(location)
                 .addComponent(new JBLabel(msg("settings.history")))
-                .addComponentFillVertically(new JPanel(), 0)
+                .addComponent(new TitledSeparator(msg("ignore.title")), 16)
+                .addComponent(new JBLabel(msg("ignore.hint")))
+                .addComponentFillVertically(ignoreList, 4)
                 .getPanel();
         reset();
         return form;
@@ -69,11 +81,13 @@ public final class UEBuildConfigurable implements Configurable {
         return !state.startPage.equals(((Page) startPage.getSelectedItem()).name()) || state.autoOpen != autoOpen.isSelected() || state.showEta != eta.isSelected()
                 || state.showProblemsOnFailure != failures.isSelected()
                 || state.defaultView.ordinal() != page.getSelectedIndex()
+                || ignoreList.isModified(service().ignoreRules())
                 || notificationIndex(state) != notifications.getSelectedIndex();
     }
 
     @Override
-    public void apply() {
+    public void apply() throws ConfigurationException {
+        var rules = ignoreList.validated();
         UEBuildSettings settings = UEBuildSettings.getInstance();
         UEBuildSettings.State next = new UEBuildSettings.State();
         next.startPage = ((Page) startPage.getSelectedItem()).name();
@@ -83,6 +97,7 @@ public final class UEBuildConfigurable implements Configurable {
         next.defaultView = View.values()[page.getSelectedIndex()];
         next.notifyOnFinish = notifications.getSelectedIndex() != 2;
         next.failuresOnly = notifications.getSelectedIndex() == 1;
+        service().setIgnoreRules(rules);
         settings.loadState(next);
     }
 
@@ -96,12 +111,14 @@ public final class UEBuildConfigurable implements Configurable {
         eta.setSelected(state.showEta);
         page.setSelectedIndex(state.defaultView.ordinal());
         notifications.setSelectedIndex(notificationIndex(state));
+        ignoreList.reset(service().ignoreRules(), service().snapshot().diagnostics);
     }
 
     @Override
     public void disposeUIResources() {
         autoOpen = failures = eta = null;
         startPage = null;
+        ignoreList = null;
         page = notifications = null;
     }
 }

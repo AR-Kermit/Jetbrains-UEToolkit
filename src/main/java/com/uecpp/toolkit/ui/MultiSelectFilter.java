@@ -2,6 +2,7 @@ package com.uecpp.toolkit.ui;
 
 import static com.uecpp.toolkit.ToolkitBundle.msg;
 
+import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextField;
@@ -9,6 +10,7 @@ import com.intellij.util.ui.JBUI;
 
 import javax.swing.*;
 import java.awt.*;
+import java.lang.ref.WeakReference;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -22,7 +24,10 @@ public final class MultiSelectFilter<T> extends JButton {
     private final Function<T, Color> color;
     private final Runnable changed;
     private final Map<T, Integer> choices = new LinkedHashMap<>();
-    private final Set<T> exceptions = new HashSet<>();
+    private final Map<T, WeakReference<JCheckBox>> levelBoxes = new LinkedHashMap<>();
+    private final Set<String> exceptions = new HashSet<>();
+    private Runnable save = () -> {};
+    private java.util.function.Consumer<JBTextField> bindSearch = field -> {};
     private boolean defaultOn = true;
     private final boolean searchable;
 
@@ -41,7 +46,7 @@ public final class MultiSelectFilter<T> extends JButton {
     public static <T> MultiSelectFilter<T> fixed(String title, java.util.List<T> values,
                                                  Function<T, String> label, Function<T, Color> color, Runnable changed) {
         var filter = new MultiSelectFilter<>(title, label, color, changed, false);
-        for (T value : values) filter.choices.put(value, null);
+        for (T value : values) filter.choices.put(value, 0);
         filter.updateLabel();
         return filter;
     }
@@ -52,15 +57,40 @@ public final class MultiSelectFilter<T> extends JButton {
 
     /** Replacing the live counts does not reset the user's filter or fire a change event. */
     public void setCounts(Map<T, Integer> counts) {
-        choices.clear();
-        choices.putAll(counts);
+        if (searchable) {
+            choices.clear();
+            choices.putAll(counts);
+            updateLabel();
+            return;
+        }
+        // Keep every fixed level in its original order, including levels with no current entries.
+        choices.replaceAll((value, old) -> counts.getOrDefault(value, 0));
+        levelBoxes.forEach((value, ref) -> {
+            JCheckBox box = ref.get();
+            if (box != null) box.setText(optionText(value, choices.get(value)));
+        });
+    }
+
+    void bind(PropertiesComponent storage, String key) {
+        bindSearch = field -> FilterState.bindText(storage, key + ".search", field);
+        defaultOn = storage.getBoolean(key + ".default", true);
+        var saved = storage.getList(key);
+        exceptions.clear();
+        if (saved != null) exceptions.addAll(saved);
+        save = () -> {
+            storage.setValue(key + ".default", defaultOn, true);
+            storage.setList(key, java.util.List.copyOf(exceptions));
+        };
         updateLabel();
     }
 
-    public boolean includes(T value) { return defaultOn != exceptions.contains(value); }
-    public boolean isFiltered() { return !defaultOn || !exceptions.isEmpty(); }
+    private void notifyChanged() {
+        save.run();
+        changed.run();
+    }
 
-    public void reset() { selectAll(true); }
+    public boolean includes(T value) { return defaultOn != exceptions.contains(value.toString()); }
+    public boolean isFiltered() { return !defaultOn || !exceptions.isEmpty(); }
 
     private void selectAll(boolean on) {
         defaultOn = on;
@@ -74,6 +104,10 @@ public final class MultiSelectFilter<T> extends JButton {
                 : searchable ? String.valueOf(choices.size()) : msg("filter.all");
         setText(title + "  " + summary + " ▾");
         setEnabled(!choices.isEmpty() || isFiltered());
+    }
+
+    private String optionText(T value, int count) {
+        return label.apply(value) + "  (" + count + ")";
     }
 
     private void showOptions() {
@@ -94,18 +128,19 @@ public final class MultiSelectFilter<T> extends JButton {
         choices.forEach((value, count) -> {
             JCheckBox box = new JCheckBox();
             box.putClientProperty("html.disable", true);
-            box.setText(label.apply(value) + (count == null ? "" : "  (" + count + ")"));
+            box.setText(optionText(value, count));
+            if (!searchable) levelBoxes.put(value, new WeakReference<>(box));
             box.setSelected(includes(value));
             box.setOpaque(false);
             box.setBorder(JBUI.Borders.empty(4, 6));
             if (color != null) box.setForeground(color.apply(value));
             box.addActionListener(e -> {
-                if (box.isSelected() == defaultOn) exceptions.remove(value);
-                else exceptions.add(value);
-                if (choices.keySet().stream().noneMatch(this::includes)) selectAll(false);
-                else if (!defaultOn && choices.keySet().stream().allMatch(this::includes)) reset();
+                if (box.isSelected() == defaultOn) exceptions.remove(value.toString());
+                else exceptions.add(value.toString());
+                // A changing list may temporarily omit saved values. Only explicit All/None clears them.
+                if (!searchable && exceptions.size() == choices.size()) selectAll(!defaultOn);
                 updateLabel();
-                changed.run();
+                notifyChanged();
             });
             boxes.put(value, box);
             list.add(box);
@@ -125,6 +160,7 @@ public final class MultiSelectFilter<T> extends JButton {
                     list.repaint();
                 }
             });
+            bindSearch.accept(search);
             panel.add(search, BorderLayout.NORTH);
             JBScrollPane scroll = new JBScrollPane(list);
             scroll.setBorder(JBUI.Borders.empty());
@@ -134,13 +170,13 @@ public final class MultiSelectFilter<T> extends JButton {
             panel.add(list, BorderLayout.CENTER);
         }
         JPanel buttons = Controls.row(Controls.button(msg("filter.show.all"), () -> {
-            reset();
+            selectAll(true);
             boxes.values().forEach(box -> box.setSelected(true));
-            changed.run();
+            notifyChanged();
         }), Controls.button(msg("filter.hide.all"), () -> {
             selectAll(false);
             boxes.values().forEach(box -> box.setSelected(false));
-            changed.run();
+            notifyChanged();
         }));
         panel.add(buttons, BorderLayout.SOUTH);
         return panel;

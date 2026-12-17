@@ -11,7 +11,12 @@ import java.util.regex.Pattern;
 
 /** A bounded, single-reader view of the active project log, separate from UBT output. */
 public final class RuntimeLog {
-    public record Line(String time, String category, Level level, String message, String raw) {}
+    public record Line(String time, String category, Level level, String message, String raw, String ignoreId) {
+        public Line(String time, String category, Level level, String message, String raw) {
+            this(time, category, level, message, raw, "runtime-" + java.util.UUID.nameUUIDFromBytes(
+                    (level + "\0" + category + "\0" + message).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        }
+    }
     public record Batch(List<Line> lines, boolean exists) {}
 
     private static final Pattern PREFIX = Pattern.compile(

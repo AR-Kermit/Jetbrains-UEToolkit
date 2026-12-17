@@ -45,6 +45,10 @@ public final class ToolkitTest {
         var line = log.poll().lines().getFirst();
         check(line.time().equals("01:02:03.045") && line.category().equals("LogWorld")
                 && line.level() == Level.WARNING, "parse");
+        check(line.ignoreId().equals(RuntimeLog.parse("[later][ 1]LogWorld: Warning: Test").ignoreId())
+                && !line.ignoreId().equals(RuntimeLog.parse("LogWorld: Error: Test").ignoreId())
+                && !line.ignoreId().equals(RuntimeLog.parse("LogOther: Warning: Test").ignoreId()),
+                "runtime ignore identity excludes time and frame but retains severity and category");
         Files.writeString(index.runtimeLog(), " line\nLogTemp: Error: failed\n", StandardOpenOption.APPEND);
         var tail = log.poll().lines();
         check(tail.size() == 2 && tail.getFirst().raw().equals("partial line")

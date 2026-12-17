@@ -2,6 +2,7 @@ package com.uecpp.toolkit.ui;
 
 import static com.uecpp.toolkit.ToolkitBundle.msg;
 
+import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.project.Project;
 import com.uecpp.toolkit.model.UnrealProject;
 import com.uecpp.toolkit.model.UnrealProject.Setting;
@@ -11,6 +12,8 @@ import java.awt.*;
 import java.util.List;
 
 final class ConfigPage extends JPanel {
+    private static final String FILE_KEY = "com.uecpp.toolkit.filters.config.file";
+    private final PropertiesComponent storage;
     private final JLabel title = new JLabel(msg("page.config"));
     private final JLabel summary = Controls.muted("");
     private final JComboBox<String> files = new JComboBox<>();
@@ -30,7 +33,14 @@ final class ConfigPage extends JPanel {
                 msg("config.copy"), s -> (s.section().isEmpty() ? "" : "[" + s.section() + "]\n") + s.assignment(), null);
         rows.onOpen(s -> Controls.open(project, s.file(), s.line()));
         files.setPrototypeDisplayValue("Config/DefaultEngine.ini     ");
-        files.addActionListener(e -> filter());
+        storage = PropertiesComponent.getInstance(project);
+        var state = new FilterState(project, "config");
+        state.bind("search", rows.search);
+        state.bind("mode", mode);
+        files.addActionListener(e -> {
+            storage.setValue(FILE_KEY, files.getSelectedIndex() > 0 ? (String) files.getSelectedItem() : null);
+            filter();
+        });
         mode.addActionListener(e -> filter());
         rows.toolbar(rows.search, files, mode);
         add(rows, BorderLayout.CENTER);
@@ -59,9 +69,9 @@ final class ConfigPage extends JPanel {
         var options = new DefaultComboBoxModel<String>();
         options.addElement(msg("config.files"));
         next.settings().stream().map(Setting::file).distinct().map(index::relative).forEach(options::addElement);
+        String saved = storage.getValue(FILE_KEY);
+        if (saved != null && options.getIndexOf(saved) > 0) options.setSelectedItem(saved);
         files.setModel(options);
-        mode.setSelectedIndex(0);
-        rows.search.setText("");
         title.setText(msg("page.config") + "    ·    " + next.name());
         summary.setText(msg("config.summary", options.getSize() - 1));
         if (!next.notices().isEmpty()) summary.setText(summary.getText() + "    ·    " + msg("config.skipped", next.notices().size()));

@@ -24,9 +24,9 @@ public final class UEBuildPanel extends JPanel implements Disposable, DataProvid
     private final UEBuildSettings settings = UEBuildSettings.getInstance();
     private final BuildStrip strip;
     private final JBTabbedPane tabs = new JBTabbedPane();
-    private final ActionsView actions = new ActionsView();
+    private final ActionsView actions;
     private final ProblemsView problems;
-    private final LogView log = new LogView();
+    private final LogView log;
     private final Runnable listener = this::refresh;
     private final Timer clock;
     private BuildSnapshot last;
@@ -38,6 +38,8 @@ public final class UEBuildPanel extends JPanel implements Disposable, DataProvid
         this.service = service;
         strip = new BuildStrip(service.getProject());
         clock = new Timer(500, e -> strip.tick());
+        actions = new ActionsView(service.getProject());
+        log = new LogView(service.getProject());
         problems = new ProblemsView(service);
         tabs.addTab(msg("tab.actions"), actions);
         tabs.addTab(msg("tab.problems"), problems);
@@ -67,17 +69,12 @@ public final class UEBuildPanel extends JPanel implements Disposable, DataProvid
         if (snapshot.isActive()) clock.start();
         else clock.stop();
 
-        if (newBuild) {
-            actions.resetFilters();
-            problems.resetFilters();
-            log.resetFilters();
-        }
         if (newBuild || defaultView != prefs.defaultView) {
             defaultView = prefs.defaultView;
             tabs.setSelectedIndex(defaultView.ordinal());
         }
         if (failed && prefs.showProblemsOnFailure) {
-            boolean hasProblems = snapshot.diagnostics.stream().anyMatch(item -> !item.ignored);
+            boolean hasProblems = snapshot.diagnostics.stream().anyMatch(item -> service.showIgnored() || !item.ignored);
             tabs.setSelectedIndex((hasProblems ? View.PROBLEMS : View.LOG).ordinal());
         }
         setTabTitle(View.ACTIONS, msg("tab.actions"), snapshot.compileCount + snapshot.linkCount + snapshot.otherCount);

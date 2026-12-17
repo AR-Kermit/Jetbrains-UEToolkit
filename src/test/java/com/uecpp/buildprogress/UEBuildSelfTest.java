@@ -14,6 +14,7 @@ import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.IdeFrame;
 import com.intellij.openapi.wm.ToolWindowManager;
 import com.intellij.openapi.wm.WindowManager;
+import com.intellij.ui.components.BrowserLink;
 import com.intellij.util.ui.UIUtil;
 import com.uecpp.buildprogress.settings.UEBuildSettings;
 import com.uecpp.buildprogress.ui.ProblemsView;
@@ -25,6 +26,7 @@ import com.uecpp.toolkit.ui.LogStyle;
 import com.uecpp.buildprogress.ui.UEBuildPanel;
 import com.uecpp.toolkit.ProjectSelection;
 import com.uecpp.toolkit.ToolkitBundle;
+import com.uecpp.toolkit.ui.SupportDialog;
 import com.uecpp.toolkit.ui.ToolkitPanel;
 import com.uecpp.toolkit.ui.ToolkitPanel.Page;
 import com.uecpp.buildprogress.ui.actions.UEBuildDelegateAction;
@@ -48,7 +50,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Diagnostic self test, inert unless the JVM property {@code uebuildprogress.selftest} is {@code true}.
- * It replays a captured Unreal Build Tool log through the real service and paints the real panel, so a
+ * It replays a synthetic Unreal Build Tool log through the real service and paints the real panel, so a
  * broken UI, service or parser wiring shows up in the IDE log of an automated smoke run instead of in
  * the user's build window.
  */
@@ -68,6 +70,7 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
             "BuildWholeSolutionAction",
             "RebuildSolutionAction",
             "CancelBuildAction",
+            "UEBuildProgress.Support",
             "UEBuildProgress.Settings",
     };
 
@@ -117,7 +120,7 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
                      + " actions, " + mid.compileCount + " compile, " + mid.linkCount + " link, "
                      + mid.errorCount + " errors, " + mid.warningCount + " warnings");
 
-            expect("real JSON replay", mid.done == 477 && mid.warningCount == 118);
+            expect("JSON replay", mid.done == 477 && mid.warningCount == 118);
             UEBuildUi.openToolWindow(project);
             ToolWindow window = toolWindow(project);
             if (window != null) {
@@ -175,7 +178,10 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
             capture(panel, System.getProperty(IMAGE_FILE), "panel");
             panel.dispose();
             verifyTitleActions(window);
+            verifySupport(project);
             verifyFilters(project);
+            var toolkit = (ToolkitPanel) window.getContentManager().getSelectedContent().getComponent();
+            verifyIgnore(toolkit, service);
             verifySettingsAndLog(service);
             verifyColoredLog();
             verifyBuildState(project);
@@ -183,11 +189,36 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
             BuildSnapshot done = service.snapshot();
             LOG.info("selftest finish: phase=" + done.phase + ", actions=" + done.done + "/" + done.total
                      + ", status=" + done.statusText);
-            var toolkit = (ToolkitPanel) window.getContentManager().getSelectedContent().getComponent();
             verifyTools(toolkit, service);
         }
         catch (Throwable error) {
             LOG.error("SELFTEST FAILED", error);
+        }
+    }
+
+    private static void verifySupport(Project project) {
+        SupportDialog dialog = new SupportDialog(project);
+        try {
+            var panel = dialog.getRootPane();
+            var links = UIUtil.findComponentsOfType(panel, BrowserLink.class);
+            expect("support links have icons, short labels and URL tooltips", links.stream().allMatch(link ->
+                    link.getIcon() != null && !link.getText().isBlank() && !link.getText().contains("://")
+                            && link.getUrl().equals(link.getToolTipText())));
+            expect("project and sponsorship links", links.stream().map(BrowserLink::getUrl).toList().equals(List.of(
+                    "https://github.com/AR-Kermit/Jetbrains-UEToolkit",
+                    "https://plugins.jetbrains.com/plugin/37376-ue-toolkit",
+                    "https://github.com/AR-Kermit/Jetbrains-UEToolkit/issues",
+                    "https://github.com/AR-Kermit/Jetbrains-UEToolkit/discussions",
+                    "https://liberapay.com/AR_Kermit/donate",
+                    "https://ifdian.net/a/ar_kermit")));
+            expect("both payment codes have captions", UIUtil.findComponentsOfType(panel, javax.swing.JLabel.class)
+                    .stream().filter(label -> label.getIcon() != null && label.getIcon().getIconWidth() > 100)
+                    .map(javax.swing.JLabel::getText).toList().equals(List.of(
+                            ToolkitBundle.msg("support.alipay"), ToolkitBundle.msg("support.wechat"))));
+            capture(panel, new File(System.getProperty(IMAGE_FILE)).getParent() + "/support.png",
+                    "support", panel.getPreferredSize());
+        } finally {
+            dialog.doCancelAction();
         }
     }
 
@@ -545,6 +576,60 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
         }
     }
 
+    private static void verifyIgnore(ToolkitPanel toolkit, UEBuildProgressService service) throws Exception {
+        toolkit.selectBuild(UEBuildProgressService.View.PROBLEMS);
+        layoutTree(toolkit);
+        var problems = visible(toolkit, ProblemsView.class);
+        var table = visible(problems, javax.swing.JTable.class);
+        var tabs = visible(toolkit, javax.swing.JTabbedPane.class);
+        table.setRowSelectionInterval(0, 0);
+        problemMenu(table, 1, "problems.ignore");
+        expect("right click ignores only the clicked row", service.snapshot().diagnostics.get(1).ignored
+                && !service.snapshot().diagnostics.getFirst().ignored && table.getRowCount() == 117
+                && service.snapshot().warningCount == 117 && tabs.getTitleAt(1).endsWith("117"));
+        var restored = new UEBuildProgressService(service.getProject());
+        try {
+            restored.consume(readSample(), System.currentTimeMillis());
+            expect("ignored problem remembered for project", restored.snapshot().warningCount == 117
+                    && restored.snapshot().diagnostics.get(1).ignored);
+        } finally {
+            restored.dispose();
+        }
+        toggle(problems, ToolkitBundle.msg("problems.show.ignored"));
+        expect("show ignored leaves it uncounted", table.getRowCount() == 118
+                && table.getValueAt(1, 0).equals(ToolkitBundle.msg("problems.ignored"))
+                && service.snapshot().warningCount == 117);
+        screenshot(toolkit, "ignored");
+        var query = visible(problems, com.intellij.ui.components.JBTextField.class);
+        query.setText("C4996");
+        long active = service.snapshot().diagnostics.stream().filter(d -> d.code.equals("C4996") && !d.ignored).count();
+        expect("matching and code counts exclude visible ignored problems",
+                UIUtil.findComponentsOfType(problems, javax.swing.JLabel.class).stream().anyMatch(label ->
+                        ToolkitBundle.msg("problems.active.count", active, 117).equals(label.getText()))
+                && UIUtil.findComponentsOfType(options(problems, "problems.code"), javax.swing.JCheckBox.class)
+                        .stream().anyMatch(box -> box.getText().equals("C4996  (" + active + ")")));
+        button(problems, "filter.reset").doClick(0);
+        expect("reset hides ignored without forgetting it", table.getRowCount() == 117);
+        toggle(problems, ToolkitBundle.msg("problems.show.ignored"));
+        problemMenu(table, 1, "problems.unignore");
+        toggle(problems, ToolkitBundle.msg("problems.show.ignored"));
+        expect("restore clicked problem", table.getRowCount() == 118 && service.snapshot().warningCount == 118
+                && tabs.getTitleAt(1).endsWith("118") && table.getSelectedRow() == 1);
+        toolkit.selectBuild(UEBuildProgressService.View.ACTIONS);
+    }
+
+    private static void problemMenu(javax.swing.JTable table, int row, String key) {
+        var rect = table.getCellRect(row, 1, true);
+        table.dispatchEvent(new java.awt.event.MouseEvent(table, java.awt.event.MouseEvent.MOUSE_RELEASED,
+                System.currentTimeMillis(), 0, rect.x + 5, rect.y + 5, 1, true, java.awt.event.MouseEvent.BUTTON3));
+        var menus = javax.swing.MenuSelectionManager.defaultManager();
+        var popup = (javax.swing.JPopupMenu) menus.getSelectedPath()[0];
+        var action = (javax.swing.JMenuItem) popup.getComponent(0);
+        menus.clearSelectedPath();
+        expect("problem menu " + key, action.getText().equals(ToolkitBundle.msg(key)));
+        action.doClick(0);
+    }
+
     private static void collectButtons(Component component, List<JButton> buttons, int depth) {
         if (component == null || depth > 40) {
             return;
@@ -713,11 +798,15 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
 
     /** Paints a component into a PNG, so a smoke run produces something a human can look at. */
     private static void capture(Component component, String path, String what) {
+        capture(component, path, what, new java.awt.Dimension(1280, 800));
+    }
+
+    private static void capture(Component component, String path, String what, java.awt.Dimension size) {
         if (component == null || path == null || path.isEmpty()) {
             return;
         }
         try {
-            component.setSize(1280, 800);
+            component.setSize(size);
             layoutTree(component);
             component.validate();
             BufferedImage image = new BufferedImage(component.getWidth(), component.getHeight(),

@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.arkermit.uetoolkit</id>
     <name>UE Toolkit</name>
-    <version>3.5.0</version>
+    <version>3.5.1</version>
     <vendor>AR_Kermit</vendor>
 
     <description><![CDATA[
@@ -49,6 +49,12 @@
     ]]></description>
 
     <change-notes><![CDATA[
+        <b>3.5.1</b>
+        <p>Right-click a build problem to ignore it for this project. Select “Show ignored” to review or restore
+        ignored problems. They stay out of problem counts even when visible.</p>
+        <p>右键单击构建问题可将其设为忽略，按项目保存。勾选“显示已忽略”可查看或取消忽略。
+        已忽略的问题即使显示也不计入统计。</p>
+
         <b>3.5.0</b>
         <p>Rider compatibility now spans 2024.3 through 2026.3 on Windows.
         The same package supports both Java 21 and Java 25 runtimes.</p>
@@ -103,6 +109,8 @@
                     class="com.uecpp.buildprogress.ui.actions.SelectViewAction$Problems" icon="/icons/error.svg"/>
             <action id="UEBuildProgress.ToggleLogView"
                     class="com.uecpp.buildprogress.ui.actions.SelectViewAction$Log" icon="/icons/log.svg"/>
+            <action id="UEBuildProgress.Support"
+                    class="com.uecpp.buildprogress.ui.actions.OpenSupportAction" icon="/icons/support.svg"/>
             <action id="UEBuildProgress.Settings"
                     class="com.uecpp.buildprogress.ui.actions.OpenSettingsAction" icon="AllIcons.General.Settings"/>
         </group>

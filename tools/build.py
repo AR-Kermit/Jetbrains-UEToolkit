@@ -8,7 +8,9 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from project import (BASELINE, DISTRIBUTION, JAR_NAME, MAIN, OFFLINE, PACKAGE, PACKAGE_PATH, PLUGIN_XML,
-                     RESOURCES, TEST_JAVA, classpath, compile_java, find_rider, ide_jars, run_jbr)
+                     RESOURCES, ROOT, TEST_JAVA, classpath, compile_java, find_rider, ide_jars, run_jbr)
+
+LICENSE = ROOT / "LICENSE"
 
 
 def verify(rider, jars, classes):
@@ -41,11 +43,14 @@ def check_distribution(path):
         names = set(jar.namelist())
         required = {"META-INF/plugin.xml", "META-INF/pluginIcon.svg", "META-INF/pluginIcon_dark.svg",
                     "messages/UEToolkitBundle.properties", "messages/UEToolkitBundle_zh.properties",
+                    "support/alipay.png", "support/wechat.png", "META-INF/LICENSE",
                     PACKAGE_PATH.as_posix() + "/UEBuildProgressService.class"}
         if missing := required - names:
             raise SystemExit(f"Missing plugin entries: {sorted(missing)}")
         if jar.read("META-INF/plugin.xml") != PLUGIN_XML.read_bytes():
             raise SystemExit("Packaged descriptor differs from source")
+        if jar.read("META-INF/LICENSE") != LICENSE.read_bytes():
+            raise SystemExit("Packaged license differs from source")
         for name in names:
             if name.startswith((PACKAGE_PATH.as_posix() + "/", "com/uecpp/toolkit/")) and name.endswith(".class"):
                 if not any(tag in name for tag in ("SelfTest", "ReplayTest", "TailerTest", "ToolkitTest", "/Verify")):
@@ -76,6 +81,7 @@ def main():
         classes = Path(work) / "main"
         compile_java(rider, (MAIN / "java").rglob("*.java"), classes, jars)
         shutil.copytree(RESOURCES, classes, dirs_exist_ok=True)
+        shutil.copyfile(LICENSE, classes / "META-INF/LICENSE")
         if not options.skip_verify:
             verify(rider, jars, classes)
         candidate = Path(work) / DISTRIBUTION.name

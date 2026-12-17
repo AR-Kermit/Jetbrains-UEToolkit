@@ -2,6 +2,8 @@
 
 在同一个工具窗口里跟踪 Unreal 构建进度、查看运行日志并定位 INI 配置。界面跟随 Rider 的语言设置，支持简体中文和英文。
 
+[GPL-3.0-only](LICENSE) · [贡献指南](CONTRIBUTING.md)
+
 <table>
   <tr>
     <td align="center">
@@ -26,11 +28,11 @@
 
 ## 安装与使用
 
-3.5.0 使用同一个安装包覆盖平台 243 至 263.*。已验证的具体构建号和测试范围见[兼容性记录](docs/COMPATIBILITY.md)。
+3.5.1 使用同一个安装包覆盖平台 243 至 263.*。上一版验证的具体构建号和测试范围见[兼容性记录](docs/COMPATIBILITY.md)。
 
 **从旧版迁移**  3.1.2 起插件 ID 为 `com.arkermit.uetoolkit`。Rider 会将其识别为独立插件。如果已安装 3.1.1 或更早版本，请先卸载旧版，避免工具窗口和操作重复注册。
 
-1. 点击上方 **Install to Rider** 打开 JetBrains 安装入口。若[插件市场](https://plugins.jetbrains.com/plugin/37376-ue-toolkit)尚无可安装版本，可按[离线开发](#离线开发)说明构建 ZIP，再通过 **Settings → Plugins → 齿轮 → Install Plugin from Disk…** 选择 `build/distributions/UEToolkit-3.5.0.zip`，按 Rider 提示重启。
+1. 点击上方 **Install to Rider** 打开 JetBrains 安装入口。若[插件市场](https://plugins.jetbrains.com/plugin/37376-ue-toolkit)尚无可安装版本，可按[离线开发](#离线开发)说明构建 ZIP，再通过 **Settings → Plugins → 齿轮 → Install Plugin from Disk…** 选择 `build/distributions/UEToolkit-3.5.1.zip`，按 Rider 提示重启。
 2. 从 **工具 → UE 工具箱**（英文界面为 **Tools → UE Toolkit**）直接打开需要的工具。也可以在 **View → Tool Windows** 中打开 UE Toolkit，或在 **Settings → Keymap** 中为各工具分配快捷键。
 3. 工具箱会在解决方案目录和下两级目录内查找 `.uproject`。点击工具箱左上角的项目名或“选择项目”，可手动指定 `.uproject`，也可选择“自动检测”恢复自动匹配。选择按 Rider 项目记忆。
 
@@ -62,7 +64,9 @@
 
 ## 构建页说明
 
-标题栏提供 Rider 自带的构建、重新构建和取消命令，以及工具箱设置。点击进度摘要右侧的“打开构建日志”可在 Rider 中打开 UBT 的 `Log.txt`，文本日志不存在或不可读时打开 `Log.json`。动作、问题和日志页签都能使用这个按钮。
+标题栏提供 Rider 自带的构建、重新构建和取消命令，以及工具箱设置。点击设置齿轮左侧的爱心按钮，打开“UE 工具箱项目与支持”面板。点击图标或文字即可访问 [GitHub 仓库](https://github.com/AR-Kermit/Jetbrains-UEToolkit)、[插件主页与评价](https://plugins.jetbrains.com/plugin/37376-ue-toolkit)、[反馈问题或提出功能建议](https://github.com/AR-Kermit/Jetbrains-UEToolkit/issues)、[参与讨论](https://github.com/AR-Kermit/Jetbrains-UEToolkit/discussions)。赞助方式包括 [Liberapay](https://liberapay.com/AR_Kermit/donate)、[爱发电](https://ifdian.net/a/ar_kermit)、支付宝和微信支付。
+
+点击进度摘要右侧的“打开构建日志”可在 Rider 中打开 UBT 的 `Log.txt`，文本日志不存在或不可读时打开 `Log.json`。动作、问题和日志页签都能使用这个按钮。
 
 摘要显示构建状态、目标、平台、配置、动作进度和耗时。总动作数未知时显示动态进度条。动作全部输出后仍需等待 UBT 报告最终结果。并行构建时，“最近动作”仅表示最新一条输出。
 
@@ -71,6 +75,10 @@
 | 动作 | 按编译、链接或其他动作筛选，叠加级别多选和关键字搜索，点击表头排序。动作颜色取自该条 UBT 输出的级别。记录间隔是相邻输出的时间差，不能据此判断单个动作的耗时。 |
 | 问题 | 可多选级别、文件、插件和代码，搜索内容、路径或代码。单击查看并复制详情，双击或按 Enter 跳转到可定位的源码。点击“重置”清除筛选。 |
 | 日志 | 可多选错误、警告、信息、调试和其他级别，结合文字搜索，取消“跟随最新”可停下来阅读。筛选覆盖缓存内的所有记录。 |
+
+**忽略问题**　在“问题”页右键单击一条错误或警告，选择“设置为忽略”。勾选“显示已忽略”可查看这些条目，右键选择“取消忽略”可恢复统计。忽略状态按 Rider 项目保存，后续构建中级别、文件路径、行号、代码和消息相同的问题会自动忽略。重置筛选会隐藏已忽略项，保留忽略规则。
+
+已忽略项即使显示也不计入构建摘要、问题页签、筛选统计和后续完成通知。原始日志和 UBT 报告的构建结果保持不变。
 
 同一个筛选框内勾选的任一项均可匹配，多个筛选框和关键字同时生效。点击“清空选择”后可只勾选需要的项，点击“全选”可恢复显示。错误消息为红色，警告为橙黄色，调试信息为灰色。
 
@@ -106,7 +114,7 @@
 | `src/main/resources/icons/` | 工具窗口、动作和状态的界面图标。 |
 | `src/main/resources/messages/` | 英文默认资源和简体中文翻译，共用相同的消息键。 |
 | `src/test/java/` | 解析回放、静态校验与 Rider 界面自检。 |
-| `src/test/resources/ubt/` | 替换了工作区路径和工程名的 UBT 样本。 |
+| `tools/fixtures.py` | 生成用于回放和界面自检的模拟 UBT 日志。 |
 | `tools/` | 离线构建与验证脚本，共用 `project.py` 定位工程和 Rider。 |
 | [docs/marketplace/screenshots/](docs/marketplace/screenshots/) | 准备用于市场页面的截图，与构建缓存分开保存。 |
 | `build/distributions/` | 可安装的版本化 ZIP。 |
@@ -127,4 +135,14 @@ python tools/smoke.py --selftest --locale=zh-CN
 
 离线构建优先使用 `build/compat/RD-2024.3` 下的最低版本 SDK，可用 `--rider` 指定其他路径。未找到该 SDK 时，构建脚本会使用本机 Rider 进行开发构建。发布前请按[兼容性记录](docs/COMPATIBILITY.md)在最低版本编译并验证同一份 ZIP。
 
-前三步分别运行日志回放、打包校验、扩展点检查。最后两步分别启动英文和简体中文的 Rider 测试实例，用仓库中的 JSON 样本验证界面，截图分别放在 `build/sandbox/screenshots/en/` 和 `build/sandbox/screenshots/zh-CN/`。不会触发真实工程编译。自检只在独立测试配置中临时信任当次生成的空解决方案目录，退出时恢复该配置。版本号由 `src/main/resources/META-INF/plugin.xml` 提供。更多信息见 [发布说明](docs/PUBLISH.md)。
+前三步分别运行日志回放、打包校验、扩展点检查。最后两步分别启动英文和简体中文的 Rider 测试实例，截图保存在 `build/sandbox/screenshots/en/` 和 `build/sandbox/screenshots/zh-CN/`。测试和自检会自动在 `build/fixtures/` 生成模拟日志，不会触发真实工程编译。自检只在独立测试配置中临时信任当次生成的空解决方案目录，退出时恢复该配置。
+
+直接运行 Java 回放测试前，可用 `python tools/fixtures.py` 单独生成样本。使用 Gradle 时，可通过 `-PriderHome=build/compat/RD-2024.3` 指定已解压的 Rider SDK。版本号由 `src/main/resources/META-INF/plugin.xml` 提供。更多信息见 [发布说明](docs/PUBLISH.md)。
+
+## 许可证
+
+Copyright © 2026 AR_Kermit
+
+UE Toolkit 按 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`，仅第 3 版）授权，不提供任何担保。允许商业使用、修改和再分发。分发受此协议约束的衍生作品时，须按 GPL 第 3 版授权，并按协议要求向接收者提供对应源码。仅使用插件开发游戏不会改变游戏本身的许可证。
+
+Gradle Wrapper 及其启动脚本沿用 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)，许可证随 `gradle-wrapper.jar` 提供。

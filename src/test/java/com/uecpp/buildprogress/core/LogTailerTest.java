@@ -17,7 +17,7 @@ public final class LogTailerTest {
     private static int failures;
 
     public static void main(String[] args) throws Exception {
-        Path sample = Path.of(args.length > 0 ? args[0] : "src/test/resources/ubt/ubt-build.log");
+        Path sample = Path.of(args.length > 0 ? args[0] : "build/fixtures/ubt-build.log");
         Path dir = Files.createTempDirectory("ue-build-tailer");
         try {
             ignoresContentBeforeStart(dir);

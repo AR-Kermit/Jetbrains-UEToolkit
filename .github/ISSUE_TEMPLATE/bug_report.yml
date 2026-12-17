@@ -1,0 +1,17 @@
+name: Bug 报告
+description: 反馈插件使用中遇到的问题
+body:
+  - type: textarea
+    attributes:
+      label: 复现步骤
+  - type: textarea
+    attributes:
+      label: 实际结果
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 预期结果
+  - type: input
+    attributes:
+      label: Rider、UE 和插件版本

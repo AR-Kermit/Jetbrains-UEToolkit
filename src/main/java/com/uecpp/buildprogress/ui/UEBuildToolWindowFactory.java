@@ -15,7 +15,7 @@ import org.jetbrains.annotations.NotNull;
 /**
  * Creates the UE Toolkit tool window.
  *
- * <p>The build, rebuild, cancel and settings buttons are installed as the tool window's tab actions, so the IDE
+ * <p>The header buttons are installed as the tool window's tab actions, so the IDE
  * paints them in the title bar of this page. Nothing is contributed to {@code MainToolBar}.</p>
  */
 public final class UEBuildToolWindowFactory implements ToolWindowFactory, com.intellij.openapi.project.DumbAware {

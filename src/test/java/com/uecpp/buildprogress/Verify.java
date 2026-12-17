@@ -262,8 +262,8 @@ public final class Verify {
         }
         check("header group is declared", declaredIds.contains("UEBuildProgress.ToolBar"));
         check("compact action removed", !declaredIds.contains("UEBuildProgress.ToggleCompact"));
-        for (String own : new String[]{"UEBuildProgress.Settings", "UEBuildProgress.ToggleActionsView",
-                "UEBuildProgress.ToggleProblemsView", "UEBuildProgress.ToggleLogView"}) {
+        for (String own : new String[]{"UEBuildProgress.Support", "UEBuildProgress.Settings",
+                "UEBuildProgress.ToggleActionsView", "UEBuildProgress.ToggleProblemsView", "UEBuildProgress.ToggleLogView"}) {
             check("header action is declared: " + own, actionIds.contains(own));
         }
         // The buttons belong to the header of the tool window, not to the IDE main toolbar.

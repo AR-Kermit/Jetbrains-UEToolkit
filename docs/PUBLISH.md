@@ -2,7 +2,7 @@
 
 ## 交付文件
 
-- 当前版本的安装包为 `build/distributions/UEToolkit-3.5.0.zip`，内含 `UEToolkit/lib/UEToolkit.jar`。后续构建会使用 `plugin.xml` 中的版本号命名。
+- 当前版本的安装包为 `build/distributions/UEToolkit-3.5.1.zip`，内含 `UEToolkit/lib/UEToolkit.jar`。后续构建会使用 `plugin.xml` 中的版本号命名。
 - 主 JAR 的 `META-INF/` 中应有 `plugin.xml`、`pluginIcon.svg` 和 `pluginIcon_dark.svg`。市场图标采用 40 × 40 的 SVG，见 [JetBrains 图标规范](https://plugins.jetbrains.com/docs/intellij/plugin-icon-file.html)。
 - `build/sandbox/toolkit-plugins/` 内的自检副本包含测试代码，只供本机验证。测试日志、截图和旧版本归档均无需随 ZIP 上传。
 - [简体中文截图](marketplace/screenshots/) 和 [英文截图](marketplace/screenshots/en/) 包含构建进度、运行日志、配置检索、问题详情和设置页，尺寸为 1280 × 800。自检重跑只更新沙箱截图，确认内容后再替换文档目录中的图片。
@@ -22,5 +22,9 @@
 6. 发布前用目标 Rider 在 UE 测试项目验证项目切换、运行日志、配置跳转、完整构建、无变更构建、失败、取消、多项目匹配和升级后的设置保留。检查准备公开的截图，避免包含私有源码、工程名和用户路径。若准备开源，请单独检查测试样本与 Git 历史。
 
 ## 提交市场
+
+- 检查 JAR 内的 `META-INF/LICENSE` 与仓库根目录的 `LICENSE` 一致。核对 Marketplace 许可说明与 `GPL-3.0-only` 一致。
+- 同步提供与安装包完全对应的源码（含构建脚本），在下载页明确链接到该版本的公开源码归档。使用未登录的浏览器确认可以免费下载，避免只链接到不断变化的默认分支。
+- 发布源码前检查待发布的文件、提交历史及作者和提交者邮箱。勿直接打包整个工作目录。保留插件内的赞助资源，排除原始收款码、真实工程日志、演示视频和本地验证报告。
 
 参考 [JetBrains 发布指南](https://plugins.jetbrains.com/docs/intellij/publishing-plugin.html) 和 [签名说明](https://plugins.jetbrains.com/docs/intellij/plugin-signing.html) 核对签名及提交资料。离线脚本不签名，也不上传。首次发布需要登录 [JetBrains Marketplace](https://plugins.jetbrains.com/) 手动添加插件，已有条目则从该条目上传新版本。

@@ -77,7 +77,8 @@ public final class UEBuildPanel extends JPanel implements Disposable, DataProvid
             tabs.setSelectedIndex(defaultView.ordinal());
         }
         if (failed && prefs.showProblemsOnFailure) {
-            tabs.setSelectedIndex((snapshot.diagnostics.isEmpty() ? View.LOG : View.PROBLEMS).ordinal());
+            boolean hasProblems = snapshot.diagnostics.stream().anyMatch(item -> !item.ignored);
+            tabs.setSelectedIndex((hasProblems ? View.PROBLEMS : View.LOG).ordinal());
         }
         setTabTitle(View.ACTIONS, msg("tab.actions"), snapshot.compileCount + snapshot.linkCount + snapshot.otherCount);
         setTabTitle(View.PROBLEMS, msg("tab.problems"), snapshot.errorCount + snapshot.warningCount);

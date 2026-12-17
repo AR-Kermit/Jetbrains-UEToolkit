@@ -19,6 +19,7 @@ from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from fixtures import write_replays
 from project import (DISTRIBUTION, FIXTURES, JAR_NAME, PACKAGE, PLUGIN_ID, PLUGIN_NAME, SANDBOX, TEST_JAVA, VERSION,
                      compile_java, find_rider, ide_jars)
 
@@ -326,6 +327,7 @@ def main():
     prepare()
     started = time.time()
     if selftest:
+        write_replays()
         with trusted_fixture() as demo, test_language(), test_profile():
             launch_and_wait(rider, demo)
     else:
@@ -362,7 +364,7 @@ def main():
         problems += 1
         print("PROBLEM: SELFTEST OK missing from the IDE log")
     for image in (SETTINGS_SHOT, WINDOW_SHOT, FILTER_SHOT, SHOT, *[SCREENSHOTS / (name + ".png")
-            for name in ("config", "runtime")]):
+            for name in ("config", "runtime", "support")]):
         if not selftest:
             continue
         if image.is_file() and image.stat().st_mtime >= started and image.stat().st_size:

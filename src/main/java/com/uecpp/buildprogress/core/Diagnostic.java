@@ -1,5 +1,8 @@
 package com.uecpp.buildprogress.core;
 
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+
 /** A compiler or UnrealBuildTool diagnostic line, de-duplicated by identity. */
 public final class Diagnostic {
     public enum Severity { ERROR, WARNING }
@@ -10,15 +13,33 @@ public final class Diagnostic {
     public final String code;
     public final String message;
     public final long atMillis;
+    public final boolean ignored;
+    private final String ignoreId;
     int occurrences = 1;
 
-    Diagnostic(Severity severity, String file, int line, String code, String message, long atMillis) {
+    Diagnostic(Severity severity, String file, int line, String code, String message, long atMillis, boolean ignored) {
         this.severity = severity;
         this.file = file == null ? "" : file;
         this.line = line;
         this.code = code == null ? "" : code;
         this.message = message == null ? "" : message;
         this.atMillis = atMillis;
+        this.ignored = ignored;
+        // Compute once during parsing so changing a rule never hashes the entire table on the EDT.
+        String identity = severity + "\0" + this.file + "\0" + line + "\0" + this.code + "\0" + this.message;
+        ignoreId = UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    /** Persist only a stable identifier, even for very long messages containing local paths. */
+    public String ignoreId() {
+        return ignoreId;
+    }
+
+    Diagnostic withIgnored(boolean value) {
+        if (ignored == value) return this;
+        Diagnostic copy = new Diagnostic(severity, file, line, code, message, atMillis, value);
+        copy.occurrences = occurrences;
+        return copy;
     }
 
     public int getOccurrences() {

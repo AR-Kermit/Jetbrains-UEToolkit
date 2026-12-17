@@ -1,5 +1,6 @@
 package com.uecpp.buildprogress;
 
+import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.diagnostic.Logger;
@@ -7,6 +8,7 @@ import com.intellij.openapi.project.Project;
 import com.intellij.util.concurrency.AppExecutorUtil;
 import com.uecpp.buildprogress.core.BuildSnapshot;
 import com.uecpp.buildprogress.core.BuildTracker;
+import com.uecpp.buildprogress.core.Diagnostic;
 import com.uecpp.buildprogress.core.LogEntry;
 import com.uecpp.buildprogress.core.UbtLogTailer;
 import com.uecpp.buildprogress.core.UbtOutputParser;
@@ -18,7 +20,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -33,6 +37,7 @@ public final class UEBuildProgressService implements Disposable {
     public enum View { ACTIONS, PROBLEMS, LOG }
 
     private static final Logger LOG = Logger.getInstance(UEBuildProgressService.class);
+    private static final String IGNORED_PROBLEMS = "com.uecpp.toolkit.ignoredProblems";
     private static final Pattern PROJECT_ARGUMENT =
             Pattern.compile("(?i)^Resolved project argument (.+?) to (.+)$");
     private static final Pattern PROJECT_OPTION =
@@ -40,6 +45,7 @@ public final class UEBuildProgressService implements Disposable {
 
     private final Project project;
     private final BuildTracker tracker = new BuildTracker();
+    private final Set<String> ignoredIds = new LinkedHashSet<>();
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
     private final AtomicBoolean renderQueued = new AtomicBoolean();
 
@@ -59,6 +65,11 @@ public final class UEBuildProgressService implements Disposable {
 
     public UEBuildProgressService(Project project) {
         this.project = project;
+        List<String> saved = PropertiesComponent.getInstance(project).getList(IGNORED_PROBLEMS);
+        if (saved != null) {
+            ignoredIds.addAll(saved);
+            tracker.setIgnoredIds(ignoredIds);
+        }
         Path path = unrealBuildToolLogPath();
         if (project.isDefault() || path == null || Boolean.getBoolean("uebuildprogress.selftest")) {
             tailer = null;
@@ -149,8 +160,23 @@ public final class UEBuildProgressService implements Disposable {
         }
     }
 
-    private void publish(long now) {
+    /** Apply a context-menu action immediately on the EDT, even after polling has stopped. */
+    public void setIgnored(Diagnostic item, boolean ignored) {
+        String id = item.ignoreId();
+        boolean changed = ignored ? ignoredIds.add(id) : ignoredIds.remove(id);
+        if (!changed) return;
+        PropertiesComponent.getInstance(project).setList(IGNORED_PROBLEMS, List.copyOf(ignoredIds));
+        tracker.setIgnoredIds(ignoredIds);
+        updateSnapshot(System.currentTimeMillis());
+        fireChanged();
+    }
+
+    private synchronized void updateSnapshot(long now) {
         published = new Update(buildId, tracker.snapshot(now));
+    }
+
+    private void publish(long now) {
+        updateSnapshot(now);
         requestRender();
     }
 

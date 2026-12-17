@@ -18,8 +18,10 @@ public final class UEBuildHeaderActions {
             AnAction delegate = manager.getAction(id);
             if (delegate != null) actions.add(new UEBuildDelegateAction(project, id, delegate));
         }
-        AnAction settings = manager.getAction("UEBuildProgress.Settings");
-        if (settings != null) actions.add(settings);
+        for (String id : List.of("UEBuildProgress.Support", "UEBuildProgress.Settings")) {
+            AnAction action = manager.getAction(id);
+            if (action != null) actions.add(action);
+        }
         return actions;
     }
 }

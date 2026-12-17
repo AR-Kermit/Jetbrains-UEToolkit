@@ -7,21 +7,23 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
- * Replays a captured Unreal Build Tool log through the parser and asserts the numbers a user would
+ * Replays a synthetic Unreal Build Tool log through the parser and asserts the numbers a user would
  * see in the tool window. Run with {@code python tools/test.py}.
  */
 public final class ParserReplayTest {
     private static int failures;
 
     public static void main(String[] args) throws IOException {
-        Path log = Paths.get(args.length > 0 ? args[0] : "src/test/resources/ubt/ubt-build.log");
+        Path log = Paths.get(args.length > 0 ? args[0] : "build/fixtures/ubt-build.log");
         List<String> lines = Files.readAllLines(log, StandardCharsets.UTF_8);
 
-        replayRealBuild(lines);
+        replayBuild(lines);
         parseActionVariants();
         parseDiagnostics();
+        ignoreDiagnostics();
         parseTotalsAndResults();
         testBuildBoundaries();
 
@@ -32,7 +34,7 @@ public final class ParserReplayTest {
         System.out.println("ALL CHECKS PASSED");
     }
 
-    private static void replayRealBuild(List<String> lines) {
+    private static void replayBuild(List<String> lines) {
         BuildTracker tracker = new BuildTracker();
         long base = 1_700_000_000_000L;
         int index = 0;
@@ -179,6 +181,47 @@ public final class ParserReplayTest {
         parser.onLine("Result: Failed (OtherCompilationError)", 20);
         check("failure with details", parser.getPhase() == UbtOutputParser.Phase.FAILED, "missing failure");
         check("rounding cannot imply completion", "99%".equals(Fmt.percent(.999)), "premature 100%");
+    }
+
+    private static void ignoreDiagnostics() {
+        BuildTracker tracker = new BuildTracker();
+        String warning = "Source/A.cpp(3): warning C4996: deprecated";
+        tracker.logLine("[1/2] Compile A.cpp", 1);
+        tracker.logLine(warning, 2);
+        tracker.logLine(warning, 3);
+        tracker.logLine("Source/A.cpp(4): warning C4996: deprecated", 4);
+        tracker.logLine("Error: failed to compile", 5);
+        BuildSnapshot original = tracker.snapshot(5);
+        String warningId = original.diagnostics.getLast().ignoreId();
+        String errorId = original.diagnostics.getFirst().ignoreId();
+        tracker.setIgnoredIds(Set.of(warningId, errorId));
+        tracker.logLine(warning, 6);
+        tracker.logLine("Result: Failed", 7);
+        BuildSnapshot filtered = tracker.snapshot(7);
+        check("ignore exact problems, keeping duplicates grouped", filtered.warningCount == 1
+                && filtered.errorCount == 0 && filtered.diagnostics.size() == 3
+                && filtered.diagnostics.getLast().ignored && filtered.diagnostics.getLast().getOccurrences() == 3
+                && !filtered.diagnostics.get(1).ignored, "incorrect ignore scope");
+        check("ignore preserves earlier snapshots, log and failure", !original.diagnostics.getLast().ignored
+                && original.warningCount == 2 && filtered.phase == UbtOutputParser.Phase.FAILED
+                && tracker.logRing().size() == 7, "lost original data");
+        tracker.newFile(8);
+        tracker.logLine(warning, 9);
+        tracker.setIgnoredIds(Set.of(warningId));
+        check("restore after finish", tracker.snapshot(9).errorCount == 1, "error not counted");
+        tracker.logLine("[1/2] Compile A.cpp", 10);
+        check("ignore carries over to next build preamble", tracker.snapshot(10).warningCount == 0
+                && tracker.snapshot(10).diagnostics.getFirst().ignored, "ignored warning counted");
+        for (int i = 0; i <= UbtOutputParser.MAX_DIAGNOSTICS; i++) {
+            tracker.logLine("Warning: unique " + i, 11 + i);
+        }
+        BuildSnapshot full = tracker.snapshot(3000);
+        tracker.setIgnoredIds(Set.of(full.diagnostics.getFirst().ignoreId()));
+        check("ignore keeps totals beyond the table limit", full.diagnostics.size() == UbtOutputParser.MAX_DIAGNOSTICS
+                && tracker.snapshot(3001).warningCount == UbtOutputParser.MAX_DIAGNOSTICS, "evicted count lost");
+        tracker.setIgnoredIds(Set.of());
+        check("restore counts once", tracker.snapshot(3002).warningCount == UbtOutputParser.MAX_DIAGNOSTICS + 1,
+                "unexpected restored count");
     }
 
     private static void testBuildBoundaries() {

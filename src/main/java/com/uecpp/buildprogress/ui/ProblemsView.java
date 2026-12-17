@@ -9,7 +9,7 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.uecpp.toolkit.ui.MessagePreview;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.ui.table.JBTable;
-import com.intellij.util.ui.JBUI;
+import com.intellij.ui.JBColor;
 import com.uecpp.buildprogress.UEBuildProgressService;
 import com.uecpp.buildprogress.core.BuildSnapshot;
 import com.uecpp.buildprogress.core.Diagnostic;
@@ -18,11 +18,15 @@ import com.uecpp.toolkit.ui.LogStyle;
 import com.uecpp.toolkit.ui.MultiSelectFilter;
 
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JTable;
 import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import java.awt.BorderLayout;
@@ -48,6 +52,7 @@ public final class ProblemsView extends JPanel {
     private final JBTable table = ViewControls.table(model);
     private final MultiSelectFilter<Level> severity = LogStyle.filter(this::rebuild, Level.ERROR, Level.WARNING);
     private final JBTextField contentFilter = ViewControls.search(msg("problems.search"), this::rebuild);
+    private final JCheckBox showIgnored = new JCheckBox(msg("problems.show.ignored"));
     private final JButton reset = new JButton(msg("filter.reset"));
     private final MessagePreview detail = new MessagePreview(table, msg("problems.copy"));
     private boolean updatingRows;
@@ -56,6 +61,7 @@ public final class ProblemsView extends JPanel {
     private final MultiSelectFilter<String> pluginFilter = MultiSelectFilter.searchable(msg("problems.plugin"), this::rebuild);
     private final MultiSelectFilter<String> codeFilter = MultiSelectFilter.searchable(msg("problems.code"), this::rebuild);
     private List<Diagnostic> all = new ArrayList<>();
+    private int activeCount;
 
     public ProblemsView(UEBuildProgressService service) {
         super(new BorderLayout());
@@ -63,9 +69,11 @@ public final class ProblemsView extends JPanel {
         fileFilter.setToolTipText(msg("problems.file.tip"));
         pluginFilter.setToolTipText(msg("problems.plugin.tip"));
         codeFilter.setToolTipText(msg("problems.code.tip"));
+        showIgnored.setToolTipText(msg("problems.show.ignored.tip"));
+        showIgnored.addActionListener(e -> rebuild());
         reset.addActionListener(e -> resetFilters());
         add(ViewControls.toolbar(countLabel, severity, contentFilter, fileFilter, pluginFilter,
-                codeFilter, reset), BorderLayout.NORTH);
+                codeFilter, showIgnored, reset), BorderLayout.NORTH);
         ViewControls.install(this, table, 3, 62, 220, 92, 570);
         ViewControls.fitMessages(table, 3, row -> model.get(row).message);
         add(detail, BorderLayout.SOUTH);
@@ -76,9 +84,25 @@ public final class ProblemsView extends JPanel {
                 javax.swing.JComponent.WHEN_FOCUSED);
         table.setDefaultRenderer(Object.class, new Renderer());
         table.addMouseListener(new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) { showMenu(e); }
+            @Override public void mouseReleased(MouseEvent e) { showMenu(e); }
+
+            private void showMenu(MouseEvent e) {
+                if (!e.isPopupTrigger()) return;
+                int row = table.rowAtPoint(e.getPoint());
+                if (row < 0) return;
+                table.setRowSelectionInterval(row, row);
+                // Capture the clicked problem before the next batch can reorder the table.
+                Diagnostic item = model.get(table.convertRowIndexToModel(row));
+                JPopupMenu popup = new JPopupMenu();
+                JMenuItem action = popup.add(msg(item.ignored ? "problems.unignore" : "problems.ignore"));
+                action.addActionListener(event -> service.setIgnored(item, !item.ignored));
+                popup.show(table, e.getX(), e.getY());
+            }
+
             @Override
             public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2) {
+                if (SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 2) {
                     navigateTo(table.rowAtPoint(e.getPoint()));
                 }
             }
@@ -91,6 +115,7 @@ public final class ProblemsView extends JPanel {
         fileFilter.reset();
         pluginFilter.reset();
         codeFilter.reset();
+        showIgnored.setSelected(false);
         contentFilter.setText("");
         rebuild();
     }
@@ -98,6 +123,7 @@ public final class ProblemsView extends JPanel {
     public void update(BuildSnapshot snapshot) {
         if (snapshot.diagnostics.equals(all)) return;
         all = snapshot.diagnostics;
+        activeCount = (int) all.stream().filter(item -> !item.ignored).count();
         updateCounts(fileFilter, ProblemsView::fileOf);
         updateCounts(pluginFilter, ProblemsView::pluginOf);
         updateCounts(codeFilter, ProblemsView::codeOf);
@@ -106,7 +132,9 @@ public final class ProblemsView extends JPanel {
 
     private void updateCounts(MultiSelectFilter<String> filter, Function<Diagnostic, String> extractor) {
         var counts = new java.util.TreeMap<String, Integer>(String.CASE_INSENSITIVE_ORDER.thenComparing(String::compareTo));
-        for (var item : all) counts.merge(extractor.apply(item), 1, Integer::sum);
+        for (var item : all) {
+            if (!item.ignored) counts.merge(extractor.apply(item), 1, Integer::sum);
+        }
         filter.setCounts(counts);
     }
 
@@ -155,29 +183,31 @@ public final class ProblemsView extends JPanel {
         }
         String location = item.file + (item.line > 0 ? ":" + item.line : "");
         String message = (item.code.isEmpty() ? "" : item.code + "  ") + item.message;
-        detail.showMessage(location, message, LogStyle.color(level(item)),
+        detail.showMessage(location, message, item.ignored ? JBColor.GRAY : LogStyle.color(level(item)),
                 location.isEmpty() ? message : location + "\n" + message);
     }
 
     private void rebuild() {
         String text = contentFilter.getText().trim().toLowerCase(Locale.ROOT);
         List<Diagnostic> rows = new ArrayList<>();
+        Diagnostic selection = selected();
+        int selectedIndex = -1;
+        int matched = 0;
         for (Diagnostic diagnostic : all) {
+            if (diagnostic.ignored && !showIgnored.isSelected()) continue;
             if (!severity.includes(level(diagnostic)) || !fileFilter.includes(fileOf(diagnostic))
                     || !pluginFilter.includes(pluginOf(diagnostic)) || !codeFilter.includes(codeOf(diagnostic))) continue;
             if (!text.isEmpty() && !(diagnostic.file + " " + diagnostic.code + " " + diagnostic.message).toLowerCase(Locale.ROOT).contains(text)) {
                 continue;
             }
+            if (selection != null && selection.ignoreId().equals(diagnostic.ignoreId())) selectedIndex = rows.size();
             rows.add(diagnostic);
+            if (!diagnostic.ignored) matched++;
         }
-        Diagnostic selection = selected();
         updatingRows = true;
         try {
             model.set(rows);
-            if (selection != null) {
-                int index = rows.indexOf(selection);
-                if (index >= 0) table.setRowSelectionInterval(index, index);
-            }
+            if (selectedIndex >= 0) table.setRowSelectionInterval(selectedIndex, selectedIndex);
         } finally {
             updatingRows = false;
         }
@@ -185,11 +215,17 @@ public final class ProblemsView extends JPanel {
 
         boolean filtered = severity.isFiltered() || fileFilter.isFiltered() || pluginFilter.isFiltered()
                 || codeFilter.isFiltered() || !text.isEmpty();
-        reset.setEnabled(filtered);
-        table.getEmptyText().setText(filtered ? msg("problems.no.match") : msg("problems.none"));
-        countLabel.setText(filtered ? msg("count.shown", rows.size(), all.size())
-                : all.size() == com.uecpp.buildprogress.core.UbtOutputParser.MAX_DIAGNOSTICS
-                ? msg("count.recent", all.size()) : msg("problems.navigate"));
+        reset.setEnabled(filtered || showIgnored.isSelected());
+        table.getEmptyText().setText(filtered ? msg("problems.no.match")
+                : activeCount == 0 && !all.isEmpty() ? msg("problems.all.ignored") : msg("problems.none"));
+        if (filtered) {
+            boolean includesIgnored = showIgnored.isSelected() && activeCount < all.size();
+            countLabel.setText(msg(includesIgnored ? "problems.active.count" : "count.shown", matched, activeCount));
+        } else if (all.size() == com.uecpp.buildprogress.core.UbtOutputParser.MAX_DIAGNOSTICS) {
+            countLabel.setText(msg("count.recent", activeCount));
+        } else {
+            countLabel.setText(msg("problems.navigate"));
+        }
     }
 
     private void navigateTo(int viewRow) {
@@ -240,8 +276,7 @@ public final class ProblemsView extends JPanel {
         public Object getValueAt(int rowIndex, int columnIndex) {
             Diagnostic diagnostic = rows.get(rowIndex);
             return switch (columnIndex) {
-                // The severity column paints the error/warning icon only; the text would repeat what the icon says.
-                case 0 -> "";
+                case 0 -> diagnostic.ignored ? msg("problems.ignored") : "";
                 case 1 -> diagnostic.location();
                 case 2 -> diagnostic.code == null || diagnostic.code.isEmpty() ? "" : diagnostic.code;
                 case 3 -> ViewControls.singleLine(diagnostic.message);
@@ -266,6 +301,11 @@ public final class ProblemsView extends JPanel {
                 label.setToolTipText(diagnostic == null ? null : column == 1 ? diagnostic.file : diagnostic.message);
                 label.setIcon(null);
                 label.setHorizontalAlignment(column == 0 ? SwingConstants.CENTER : SwingConstants.LEFT);
+                if (diagnostic != null && diagnostic.ignored) {
+                    if (!selected) label.setForeground(JBColor.GRAY);
+                    if (column == 0) label.setToolTipText(LogStyle.label(level(diagnostic)));
+                    return component;
+                }
                 if (column == 0) {
                     label.setIcon(diagnostic != null && diagnostic.isError() ? Icons.ERROR : Icons.WARNING);
                 }

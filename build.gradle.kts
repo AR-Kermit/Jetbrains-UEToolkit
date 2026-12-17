@@ -1,5 +1,4 @@
-// Online development path. The offline build used for this machine is tools/build.py, which compiles with the
-// JBR shipped inside the installed Rider and does not need Gradle or network access.
+// For the standalone offline build with Rider's JBR, see tools/build.py.
 plugins {
     id("java")
     id("org.jetbrains.intellij.platform") version "2.10.5"
@@ -19,7 +18,12 @@ repositories {
 dependencies {
     intellijPlatform {
         // Compile against the oldest supported API, including for local development.
-        rider("2024.3")
+        val riderHome = providers.gradleProperty("riderHome").orNull
+        if (riderHome != null) {
+            local(file(riderHome))
+        } else {
+            rider("2024.3") { useInstaller = false }
+        }
         testFramework(org.jetbrains.intellij.platform.gradle.TestFrameworkType.Platform)
     }
 }
@@ -53,6 +57,7 @@ tasks {
 }
 
 tasks.named<ProcessResources>("processResources") {
+    from("LICENSE") { into("META-INF") }
     // icons live in src/main/resources/icons, plugin.xml declares them with the /icons prefix
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }

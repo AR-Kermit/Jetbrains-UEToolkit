@@ -8,13 +8,13 @@ import java.nio.file.Paths;
 import java.util.List;
 import java.util.stream.Stream;
 
-/** Replays a real UnrealBuildTool JSON log through the tracker and checks the derived state. */
+/** Replays a synthetic UnrealBuildTool JSON log through the tracker and checks the derived state. */
 public final class JsonReplayTest {
     private static int checks;
     private static int failures;
 
     public static void main(String[] args) throws IOException {
-        Path sample = Paths.get(args.length > 0 ? args[0] : "src/test/resources/ubt/ubt-build.jsonl");
+        Path sample = Paths.get(args.length > 0 ? args[0] : "build/fixtures/ubt-build.jsonl");
         if (!Files.isRegularFile(sample)) throw new IOException("Missing replay fixture: " + sample);
         testJsonLine();
         testLevels();

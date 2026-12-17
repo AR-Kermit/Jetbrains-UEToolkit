@@ -4,11 +4,13 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
+from fixtures import write_replays
 from project import (FIXTURES, MAIN, OFFLINE, PACKAGE, PACKAGE_PATH, TEST_JAVA,
                      compile_java, find_rider, run_jbr)
 
 
 def main():
+    write_replays()
     rider = find_rider(sys.argv[1] if len(sys.argv) > 1 else None)
     text = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else FIXTURES / "ubt-build.log"
     sources = list((MAIN / "java" / PACKAGE_PATH / "core").glob("*.java"))

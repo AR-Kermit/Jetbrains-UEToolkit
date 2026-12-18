@@ -346,7 +346,14 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
             expect("shown ignored logs count toward category totals",
                     UIUtil.findComponentsOfType(options(visiblePage(table), "column.category"), javax.swing.JCheckBox.class)
                             .stream().anyMatch(box -> box.getText().equals("LogStreaming  (3)")));
+            table.setRowSelectionInterval(14, 14);
+            var preview = visible(visiblePage(table), javax.swing.JTextArea.class);
+            expect("ignored runtime row has a preview marker", preview != null
+                    && preview.getText().startsWith(LogStyle.levelText(Level.ERROR, true)));
             problemMenu(table, 14, "runtime.unignore");
+            expect("unignore clears the selected preview marker immediately",
+                    preview.getText().startsWith(LogStyle.label(Level.ERROR))
+                            && !preview.getText().contains(LogStyle.IGNORED_MARK));
             toggle((javax.swing.JPanel) visiblePage(table), ToolkitBundle.msg("problems.show.ignored"));
             expect("runtime unignore restores row", table.getRowCount() == 18);
             table.setRowSelectionInterval(14, 14);

@@ -10,6 +10,7 @@ import java.awt.*;
 public final class MessagePreview extends JPanel {
     private final JTextArea text = new JTextArea(3, 0);
     private String copyValue;
+    private String displayedContext;
 
     public MessagePreview(JTable table, String copyLabel) {
         super(new BorderLayout(JBUI.scale(8), 0));
@@ -33,8 +34,10 @@ public final class MessagePreview extends JPanel {
     public void showMessage(String context, String message, Color color, String original) {
         // A log append should not reset the reader's scroll position or text selection.
         text.setForeground(color);
-        if (original.equals(copyValue)) return;
+        // Ignoring or restoring a row changes its level marker without changing the original log line.
+        if (original.equals(copyValue) && context.equals(displayedContext)) return;
         copyValue = original;
+        displayedContext = context;
         text.setText(context.isEmpty() ? message : context + "\n" + message);
         text.setCaretPosition(0);
         setVisible(true);
@@ -43,6 +46,7 @@ public final class MessagePreview extends JPanel {
     public void clear() {
         if (copyValue == null) return;
         copyValue = null;
+        displayedContext = null;
         text.setText("");
         setVisible(false);
     }

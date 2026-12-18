@@ -275,6 +275,9 @@ def start(rider, selftest, demo):
     if LOCALE:
         command.append("-Duebuildprogress.selftest.locale=" + LOCALE)
     if selftest:
+        if IDE_BUILD.startswith("RD-261."):
+            # The modal New UI tour can intercept tool window activation on a fresh 2026.1 profile.
+            command.append("-Dide.experimental.ui.onboarding=false")
         command += [
             "-Duebuildprogress.selftest=true",
             "-Duebuildprogress.selftest.descriptor=" + demo.as_posix(),

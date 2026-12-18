@@ -1,6 +1,6 @@
 # UE Toolkit · Rider 的 UE 工具箱
 
-在同一个工具窗口里跟踪 Unreal 构建进度、查看运行日志并定位 INI 配置。界面跟随 Rider 的语言设置，支持简体中文和英文。
+在同一个工具窗口里选择构建预设、跟踪 Unreal 构建和 Cook 进度、打包项目、查看 UE 日志及运行日志、定位 INI 配置。界面跟随 Rider 的语言设置，支持简体中文和英文。
 
 [下载 3.5.1](https://github.com/AR-Kermit/Jetbrains-UEToolkit/releases/tag/3.5.1) · [赞助开发](#赞助开发) · [贡献指南](CONTRIBUTING.md) · [GPL-3.0-only](LICENSE)
 
@@ -49,13 +49,26 @@
 
 插件描述和更新说明提供英文和简体中文。切换工具箱中的 UE 工程不会切换 Rider 解决方案，标题栏中的构建、重建和取消仍针对 Rider 当前解决方案。
 
-## 三个工具页
+## 工具页
 
 | 页面 | 常用操作 |
 | --- | --- |
 | [构建进度](docs/marketplace/screenshots/01-build.png) | 查看 UBT 进度、剩余时间、动作、问题和构建日志。点击状态栏中的 UE 进度可返回构建页。 |
 | [运行日志](docs/marketplace/screenshots/02-runtime.png) | 查看 `Saved/Logs/<项目名>.log`，可多选类别和级别，叠加文本搜索，暂停或跟随最新输出，复制完整行。 |
+| UE 日志 | 使用 Rider 自带的 UnrealLink 日志面板接收当前解决方案的编辑器输出，按类别或级别筛选，使用原生导航和控制台操作。 |
+| 打包构建 | 对工具箱选中的工程执行 Cook、打包和归档，查看包数、阶段、错误及警告，单独停止当前任务。 |
 | [配置检索](docs/marketplace/screenshots/03-config.png) | 在项目和本地插件的 Config 目录中搜索 INI 声明，筛选数组操作或重复键，双击定位原始行，用 Ctrl+C 复制带节名的配置。 |
+
+### UE 日志与运行日志
+
+UE 日志依赖 Rider 的 UnrealLink 和虚幻编辑器中的 RiderLink。先打开 UE 日志页，再连接对应的虚幻编辑器。若该面板不可用，请检查两个插件是否启用，或切换到运行日志读取本地文件。[JetBrains 的 UnrealLink 与 RiderLink 说明](https://www.jetbrains.com/help/rider/Unreal_Engine__UnrealLink_RiderLink.html)
+
+### 打包构建
+
+1. 确认左上角的工程，选择引擎安装目录和归档目录。工具箱按工程关联版本查找本机引擎，也可手动指定引擎根目录。归档默认写入工程的 `Saved/Packages`。
+2. 选择“仅 Cook”“Cook 并打包”或“打包已 Cook 的内容”。最后一项复用本地 Cook 结果，请确认内容和平台一致。按需选择平台、游戏配置、代码编译、增量 Cook、Cook 全部内容、Pak、IoStore、压缩和运行库。地图可留空使用项目设置，或用 `+` 分隔，如 `/Game/Maps/A+/Game/Maps/B`。
+3. 点击“预览参数”检查选项，点击“开始”运行该引擎的 AutomationTool。需要已编译的 AutomationTool、相应平台的工具链和 SDK。该页面跟踪由它启动的任务，使用独立的打包配置，切换页面时继续执行。停止任务或关闭项目会终止本次进程树，已产生的文件保留。
+4. Cook 阶段使用引擎报告的已处理包数和当前总数计算百分比。总数可能随依赖发现变化。其余阶段显示阶段名称，最后以进程退出码判断结果。[Epic 的构建与打包说明](https://dev.epicgames.com/documentation/en-us/unreal-engine/build-operations-cooking-packaging-deploying-and-running-projects-in-unreal-engine)
 
 ### 阅读长消息
 
@@ -72,6 +85,10 @@
 ## 构建页说明
 
 标题栏提供 Rider 自带的构建、重新构建和取消命令，以及工具箱设置。点击设置齿轮左侧的爱心按钮，打开“UE 工具箱项目与支持”面板，可访问 [GitHub 仓库](https://github.com/AR-Kermit/Jetbrains-UEToolkit)、[插件主页与评价](https://plugins.jetbrains.com/plugin/37376-ue-toolkit)、[反馈问题或提出功能建议](https://github.com/AR-Kermit/Jetbrains-UEToolkit/issues)、[参与讨论](https://github.com/AR-Kermit/Jetbrains-UEToolkit/discussions)或[赞助开发](#赞助开发)。
+
+构建按钮右边的预设菜单会切换 Rider 当前解决方案配置，构建和重建均沿用 Rider 命令。Win64 下的开发模式默认选择 `Development Editor`，调试模式选择 `DebugGame Editor`，调试游戏模式选择 `Development`（Game 目标），发布选择 `Shipping`。选择“跟随 Rider”保留原有配置。可从当前预设另存为新预设，修改名称、解决方案配置、平台，再从菜单中编辑或删除。若 Rider 找不到预设指定的配置，工具箱会先询问是否使用当前配置构建。
+
+构建日志和打包输出中的可识别文件路径会显示为带下划线的链接。单击可在 Rider 中打开文件，并根据 `File.cpp(42,7)` 或 `File.cpp:42:7` 等位置标记跳转到对应行列。
 
 点击进度摘要右侧的“打开构建日志”可在 Rider 中打开 UBT 的 `Log.txt`，文本日志不存在或不可读时打开 `Log.json`。动作、问题和日志页签都能使用这个按钮。
 
@@ -95,7 +112,7 @@
 
 ## 设置
 
-点击标题栏齿轮，或进入 **设置 → 工具 → UE 工具箱**（**Settings → Tools → UE Toolkit**）。默认显示构建进度，可将运行日志或配置检索设为初始页。忽略列表、筛选条件和手动选择的工程路径按项目保存，其他设置对所有项目生效。
+点击标题栏齿轮，或进入 **设置 → 工具 → UE 工具箱**（**Settings → Tools → UE Toolkit**）。默认显示构建进度，可将其他工具页设为初始页。构建预设、打包选项、忽略列表、筛选条件和手动选择的工程路径按项目保存，其他设置对所有项目生效。
 
 - 默认在工具窗口隐藏时自动显示构建页。若正在使用其他工具，侧栏会显示构建状态并保留当前页面。可以关闭自动显示或指定构建页签。
 - 默认在构建失败时切到问题页。没有诊断时切到日志页。可以关闭自动切换。

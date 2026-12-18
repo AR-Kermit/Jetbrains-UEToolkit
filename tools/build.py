@@ -41,7 +41,7 @@ def check_distribution(path):
         data = archive.read(JAR_NAME)
     with ZipFile(BytesIO(data)) as jar:
         names = set(jar.namelist())
-        required = {"META-INF/plugin.xml", "META-INF/pluginIcon.svg", "META-INF/pluginIcon_dark.svg",
+        required = {"META-INF/plugin.xml", "META-INF/ue-unreal-link.xml", "META-INF/pluginIcon.svg", "META-INF/pluginIcon_dark.svg",
                     "messages/UEToolkitBundle.properties", "messages/UEToolkitBundle_zh.properties",
                     "support/alipay.png", "support/wechat.png", "META-INF/LICENSE",
                     PACKAGE_PATH.as_posix() + "/UEBuildProgressService.class"}

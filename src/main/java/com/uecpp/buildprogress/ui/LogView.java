@@ -10,6 +10,7 @@ import com.uecpp.buildprogress.core.LogEntry.Level;
 import com.intellij.openapi.project.Project;
 import com.uecpp.toolkit.ui.FilterState;
 import com.uecpp.toolkit.ui.LogStyle;
+import com.uecpp.toolkit.ui.LogLinks;
 import com.uecpp.toolkit.ui.MultiSelectFilter;
 
 import javax.swing.JCheckBox;
@@ -45,8 +46,13 @@ public final class LogView extends JPanel {
     private final ArrayDeque<Integer> lengths = new ArrayDeque<>();
 
     public LogView(Project project) {
+        this(project, "log", () -> null, () -> null);
+    }
+
+    public LogView(Project project, String page, java.util.function.Supplier<java.nio.file.Path> root,
+                   java.util.function.Supplier<java.nio.file.Path> engine) {
         super(new BorderLayout());
-        var state = new FilterState(project, "log");
+        var state = new FilterState(project, page);
         state.bind("level", level);
         state.bind("follow", follow);
         state.bind("search", search);
@@ -54,6 +60,7 @@ public final class LogView extends JPanel {
         follow.addActionListener(e -> scrollToEnd());
         add(ViewControls.toolbar(countLabel, level, search, follow), BorderLayout.NORTH);
         area.setEditable(false);
+        LogLinks.install(area, project, root, engine);
         area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, JBUI.scale(13)));
         area.setBorder(JBUI.Borders.empty(6, 10));
         if (area.getCaret() instanceof javax.swing.text.DefaultCaret caret) {
@@ -119,7 +126,7 @@ public final class LogView extends JPanel {
                 } while (!pending.isEmpty() && pending.getFirst().level == severity);
                 var attributes = new SimpleAttributeSet();
                 StyleConstants.setForeground(attributes, LogStyle.color(severity));
-                doc.insertString(doc.getLength(), run.toString(), attributes);
+                LogLinks.append(doc, run.toString(), attributes);
                 run.setLength(0);
             }
         } catch (BadLocationException e) {

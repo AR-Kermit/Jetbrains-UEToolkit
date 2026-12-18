@@ -39,6 +39,7 @@ public final class ToolkitPanel extends JPanel implements Disposable, DataProvid
 
     public enum Page {
         BUILD(msg("page.build"), "build"), RUNTIME(msg("page.runtime"), "runtime"),
+        UNREAL_LOG(msg("page.ue"), "log"), PACKAGE(msg("page.package"), "package"),
         CONFIG(msg("page.config"), "config");
 
         public final String label;
@@ -52,6 +53,8 @@ public final class ToolkitPanel extends JPanel implements Disposable, DataProvid
     private final UEBuildPanel build;
     private final ConfigPage config;
     private final RuntimePage runtime;
+    private final UnrealLogPage unrealLog;
+    private final PackagePage packaging;
     private final JPanel sidebar = new JPanel(new BorderLayout());
     private final JButton toggle = new JButton();
     private boolean collapsed;
@@ -91,9 +94,13 @@ public final class ToolkitPanel extends JPanel implements Disposable, DataProvid
         project = service.getProject();
         build = new UEBuildPanel(service);
         runtime = new RuntimePage(service);
+        unrealLog = new UnrealLogPage(project, () -> select(Page.RUNTIME));
+        packaging = new PackagePage(project, busy -> projectName.setEnabled(!busy));
         config = new ConfigPage(project, this::reload);
         host.add(build, Page.BUILD.name());
         host.add(runtime, Page.RUNTIME.name());
+        host.add(unrealLog, Page.UNREAL_LOG.name());
+        host.add(packaging, Page.PACKAGE.name());
         host.add(config, Page.CONFIG.name());
         host.add(emptyState(), "EMPTY");
         setupSidebar();
@@ -264,6 +271,7 @@ public final class ToolkitPanel extends JPanel implements Disposable, DataProvid
             updateProjectButton();
             if (result != null) {
                 if (remember) ProjectSelection.remember(project, result.descriptor());
+                packaging.showProject(result);
                 runtime.showProject(result);
                 config.showProject(result);
             }
@@ -274,7 +282,8 @@ public final class ToolkitPanel extends JPanel implements Disposable, DataProvid
     private void display() {
         Page page = navigation.getSelectedValue();
         if (page == null) return;
-        cards.show(host, page == Page.BUILD || (index != null && !loading) ? page.name() : "EMPTY");
+        if (page == Page.UNREAL_LOG) unrealLog.open();
+        cards.show(host, page == Page.BUILD || page == Page.UNREAL_LOG || (index != null && !loading) ? page.name() : "EMPTY");
         updateIndicator();
     }
 
@@ -299,6 +308,8 @@ public final class ToolkitPanel extends JPanel implements Disposable, DataProvid
         ToolTipManager.sharedInstance().unregisterComponent(navigation);
         if (job != null) job.cancel(true);
         service.removeListener(onBuild);
+        unrealLog.dispose();
+        packaging.dispose();
         runtime.dispose();
         build.dispose();
     }

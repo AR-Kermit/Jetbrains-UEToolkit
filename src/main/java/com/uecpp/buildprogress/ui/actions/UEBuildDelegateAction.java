@@ -15,8 +15,10 @@ public final class UEBuildDelegateAction extends AnAction {
     private final Project project;
     private final String delegateId;
     private final AnAction delegate;
+    private final BuildPresets presets;
 
-    UEBuildDelegateAction(Project project, String id, AnAction delegate) {
+    UEBuildDelegateAction(Project project, String id, AnAction delegate, BuildPresets presets) {
+        this.presets = presets;
         this.project = project;
         this.delegateId = id;
         this.delegate = delegate;
@@ -43,7 +45,8 @@ public final class UEBuildDelegateAction extends AnAction {
 
     @Override
     public void actionPerformed(@NotNull AnActionEvent event) {
-        if (!project.isDisposed()) delegate.actionPerformed(forward(event));
+        if (project.isDisposed()) return;
+        if (delegateId.equals("CancelBuildAction") || presets.prepareBuild()) delegate.actionPerformed(forward(event));
     }
 
     private AnActionEvent forward(AnActionEvent event) {

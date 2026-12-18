@@ -178,6 +178,7 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
             capture(panel, System.getProperty(IMAGE_FILE), "panel");
             panel.dispose();
             verifyTitleActions(window);
+            verifyPresets(project);
             verifySupport(project);
             verifyFilters(project);
             var toolkit = (ToolkitPanel) window.getContentManager().getSelectedContent().getComponent();
@@ -232,6 +233,27 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
         }
     }
 
+    private static void verifyPresets(Project project) throws Exception {
+        var action = (com.uecpp.buildprogress.ui.actions.BuildPresets) UEBuildHeaderActions.list(project).get(1);
+        var context = com.intellij.openapi.actionSystem.DataContext.EMPTY_CONTEXT;
+        var choices = action.createPopupActionGroup(new JButton(), context).getChildActionsOrStubs();
+        expect("default preset is development editor", choices[0].getTemplatePresentation().getText().startsWith("✓")
+                && choices[0].getTemplatePresentation().getText().contains("Development Editor"));
+        var type = Class.forName("com.jetbrains.rider.projectView.SolutionConfigurationManager");
+        Object companion = type.getField("Companion").get(null);
+        Object manager = companion.getClass().getMethod("getInstance", Project.class).invoke(companion, project);
+        LOG.info("selftest solution configurations " + type.getMethod("getSolutionConfigurationsAndPlatforms").invoke(manager));
+        for (int i : new int[]{1, 2, 3, 0}) {
+            var event = com.intellij.openapi.actionSystem.AnActionEvent.createFromAnAction(choices[i], null, "UE Toolkit", context);
+            choices[i].actionPerformed(event);
+            Object active = type.getMethod("getActiveConfigurationAndPlatform").invoke(manager);
+            LOG.info("selftest active configuration " + active);
+            String expected = List.of("Development Editor", "DebugGame Editor", "Development", "Shipping").get(i);
+            expect("Rider configuration " + expected, active != null
+                    && expected.equals(active.getClass().getMethod("getConfiguration").invoke(active)));
+        }
+    }
+
     private static void verifyTools(ToolkitPanel toolkit, UEBuildProgressService service) {
         String requested = System.getProperty("uebuildprogress.selftest.locale");
         LOG.info("selftest UI language: " + Page.BUILD.label + " / " + Page.RUNTIME.label + " / " + Page.CONFIG.label);
@@ -247,13 +269,13 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
             expect("localized counts", ToolkitBundle.msg("count.errors", 1).equals(zh ? "1 个错误" : "1 error")
                     && ToolkitBundle.msg("count.warnings", 2).equals(zh ? "2 个警告" : "2 warnings"));
         }
-        for (String id : List.of("RuntimeLog", "Config", "Build"))
+        for (String id : List.of("RuntimeLog", "Config", "Build", "UnrealLog", "Package"))
             expect("registered " + id, ActionManager.getInstance().getAction("UEToolkit." + id) != null);
-        expect("only build, logs and config", List.of(Page.values()).equals(List.of(Page.BUILD, Page.RUNTIME, Page.CONFIG)));
+        expect("tool pages", List.of(Page.values()).equals(List.of(Page.BUILD, Page.RUNTIME, Page.UNREAL_LOG, Page.PACKAGE, Page.CONFIG)));
         for (String id : List.of("ProjectBrowser", "NewClass"))
             expect("removed menu action " + id, ActionManager.getInstance().getAction("UEToolkit." + id) == null);
         var settings = new UEBuildSettings();
-        for (String name : List.of("PROJECT", "CLASS", "BUILD", "RUNTIME", "CONFIG")) {
+        for (String name : List.of("PROJECT", "CLASS", "BUILD", "RUNTIME", "CONFIG", "UNREAL_LOG", "PACKAGE")) {
             var state = new UEBuildSettings.State();
             state.startPage = name;
             settings.loadState(state);
@@ -278,7 +300,7 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
         } finally {
             restored.dispose();
         }
-        var lastRow = rail.getCellBounds(2, 2);
+        var lastRow = rail.getCellBounds(Page.CONFIG.ordinal(), Page.CONFIG.ordinal());
         int below = lastRow.y + lastRow.height;
         expect("sidebar has blank space", below < rail.getHeight());
         click(rail, rail.getWidth() / 2, below);
@@ -304,6 +326,14 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
         var query = visible(toolkit, com.intellij.ui.components.JBTextField.class);
         query.setText("MapsToCook");
         expect("configuration arrays searchable", ini.getRowCount() == 2);
+        toolkit.select(Page.PACKAGE);
+        screenshot(toolkit, "packaging");
+        expect("packaging controls ready", button(toolkit, "pack.run").isEnabled()
+                && !button(toolkit, "pack.stop").isEnabled());
+        toolkit.select(Page.UNREAL_LOG);
+        screenshot(toolkit, "ue-log");
+        expect("embedded UnrealLink console", UIUtil.findComponentsOfType(toolkit, javax.swing.JComponent.class)
+                .stream().anyMatch(c -> c.getClass().getName().endsWith(".UnrealLogPanel")));
         toolkit.select(Page.RUNTIME);
         await("18 runtime log entries", () -> {
             var table = visible(toolkit, javax.swing.JTable.class);
@@ -390,8 +420,35 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
             toolkit.selectBuild(UEBuildProgressService.View.PROBLEMS);
             expect("build navigation", toolkit.isBuildSelected());
             verifyFailure(service);
-            // The build host can report busy while Rider is still opening the empty solution.
-            await("idle build host", () -> Boolean.FALSE.equals(RiderBuildState.isBuilding(service.getProject())),
+            verifyLinkNavigation(toolkit, service.getProject());
+        });
+    }
+
+    private static void verifyLinkNavigation(ToolkitPanel toolkit, Project project) {
+        toolkit.selectBuild(UEBuildProgressService.View.LOG);
+        var log = visible(toolkit, com.uecpp.buildprogress.ui.LogView.class);
+        var file = java.nio.file.Path.of(System.getProperty("uebuildprogress.selftest.descriptor"))
+                .resolveSibling("Config/DefaultEngine.ini");
+        log.update(List.of(new LogEntry(file + "(3,4): warning: Source link", Level.WARNING, 0)));
+        screenshot(toolkit, "source-link");
+        var pane = visible(log, javax.swing.JTextPane.class);
+        try {
+            var location = pane.modelToView2D(4);
+            pane.dispatchEvent(new java.awt.event.MouseEvent(pane, java.awt.event.MouseEvent.MOUSE_CLICKED,
+                    System.currentTimeMillis(), 0, (int)location.getX(), (int)location.getCenterY(), 1,
+                    false, java.awt.event.MouseEvent.BUTTON1));
+        } catch (javax.swing.text.BadLocationException e) {
+            throw new AssertionError(e);
+        }
+        await("source link navigates to the exact file, line and column", () -> {
+            var editor = com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).getSelectedTextEditor();
+            if (editor == null) return false;
+            var pos = editor.getCaretModel().getLogicalPosition();
+            var target = com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().getFile(editor.getDocument());
+            return pos.line == 2 && pos.column == 3 && target != null && file.equals(target.toNioPath());
+        }, () -> {
+            LOG.info("selftest ok: source link navigation");
+            await("idle build host", () -> Boolean.FALSE.equals(RiderBuildState.isBuilding(project)),
                     () -> LOG.info("SELFTEST OK"));
         });
     }
@@ -512,6 +569,7 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
                         && !inGroup(manager, "MainToolbarRight", configured));
 
         Set<String> ids = new LinkedHashSet<>();
+        expect("preset beside build", UEBuildHeaderActions.list(project).get(1) instanceof com.uecpp.buildprogress.ui.actions.BuildPresets);
         for (AnAction action : UEBuildHeaderActions.list(project)) ids.add(idOf(manager, action));
         LOG.info("selftest: header actions " + ids);
         for (String id : HEADER_ACTIONS) {
@@ -834,6 +892,10 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
                 && doc.getForeground(doc.getCharacterElement(0).getAttributes()).equals(LogStyle.color(Level.ERROR)));
         button(levels, "filter.show.all").doClick(0);
         expect("all log levels restored", pane.getText().contains("debug"));
+        log.update(List.of(new LogEntry("E:/Test Game/Source/A.cpp(18,2): error C1001: failed", Level.ERROR, 0)));
+        expect("linked source keeps error text color", javax.swing.text.StyleConstants.isUnderline(doc.getCharacterElement(2).getAttributes())
+                && !javax.swing.text.StyleConstants.isUnderline(doc.getCharacterElement(doc.getLength() - 3).getAttributes())
+                && doc.getForeground(doc.getCharacterElement(doc.getLength() - 3).getAttributes()).equals(LogStyle.color(Level.ERROR)));
     }
 
     private static void verifyFailure(UEBuildProgressService service) {

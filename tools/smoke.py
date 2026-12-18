@@ -82,6 +82,12 @@ SLN = """Microsoft Visual Studio Solution File, Format Version 12.00
 VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Development Editor|Win64 = Development Editor|Win64
+		DebugGame Editor|Win64 = DebugGame Editor|Win64
+		Development|Win64 = Development|Win64
+		Shipping|Win64 = Shipping|Win64
+	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
@@ -367,7 +373,7 @@ def main():
         problems += 1
         print("PROBLEM: SELFTEST OK missing from the IDE log")
     for image in (SETTINGS_SHOT, WINDOW_SHOT, FILTER_SHOT, SHOT, *[SCREENSHOTS / (name + ".png")
-            for name in ("config", "runtime", "support")]):
+            for name in ("config", "runtime", "support", "packaging", "ue-log", "source-link")]):
         if not selftest:
             continue
         if image.is_file() and image.stat().st_mtime >= started and image.stat().st_size:

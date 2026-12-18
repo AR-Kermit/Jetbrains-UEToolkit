@@ -49,6 +49,10 @@
     ]]></description>
 
     <change-notes><![CDATA[
+        <b>Unreleased</b>
+        <p>Choose Rider build presets, open linked paths in build logs, view the UnrealLink console and run Cook and packaging with live progress.</p>
+        <p>新增构建预设、日志路径跳转、UE 日志和打包构建页，支持查看 Cook 进度。</p>
+
         <b>3.5.1</b>
         <ul>
             <li>Right-click a build problem or runtime message to ignore it for this project. In Settings, search the
@@ -80,6 +84,7 @@
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.rider</depends>
+    <depends optional="true" config-file="ue-unreal-link.xml">unreal-link</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <applicationService serviceImplementation="com.uecpp.buildprogress.settings.UEBuildSettings"/>
@@ -112,6 +117,10 @@
                     class="com.uecpp.buildprogress.ui.actions.SelectViewAction$Build"/>
             <action id="UEToolkit.RuntimeLog" icon="/icons/runtime.svg"
                     class="com.uecpp.buildprogress.ui.actions.SelectViewAction$RuntimeLog"/>
+            <action id="UEToolkit.UnrealLog" icon="/icons/log.svg"
+                    class="com.uecpp.buildprogress.ui.actions.SelectViewAction$UnrealLog"/>
+            <action id="UEToolkit.Package" icon="/icons/package.svg"
+                    class="com.uecpp.buildprogress.ui.actions.SelectViewAction$Package"/>
             <action id="UEToolkit.Config" icon="/icons/config.svg"
                     class="com.uecpp.buildprogress.ui.actions.SelectViewAction$Config"/>
         </group>

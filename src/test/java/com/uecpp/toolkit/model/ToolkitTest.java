@@ -56,6 +56,38 @@ public final class ToolkitTest {
         check(log.poll() == null, "no extra updates");
         Files.writeString(index.runtimeLog(), "New\n");
         check(log.poll().lines().size() == 1, "rotation");
+        var links = SourceLink.find("File E:\\UE Projects\\测试\\Demo.cpp(87,4): error and C:/UE/Source/Header.h:31:8: note");
+        check(links.size() == 2 && links.getFirst().file().endsWith("Demo.cpp")
+                && links.getFirst().line() == 87 && links.getFirst().column() == 4
+                && links.getLast().line() == 31 && links.getLast().column() == 8, "MSVC and clang source links");
+        check(SourceLink.find("Source/Module/Foo.cpp(17): warning").getFirst().line() == 17
+                && SourceLink.find("see https://example.com/demo.cpp").isEmpty(), "relative link and URL");
+        var cook = new CookProgress();
+        cook.accept("********** COOK COMMAND STARTED **********");
+        check(cook.snapshot().stage() == CookProgress.Stage.COOK && cook.snapshot().total() == 0, "cook waits for total");
+        cook.accept("UATHelper: Cooking: LogCook: Display: Cooked packages 128 Packages Remain 384 Total 512");
+        check(cook.snapshot().cooked() == 128 && cook.snapshot().total() == 512, "cook progress");
+        cook.accept("LogCook: Display: Cooked packages 256 Packages Remain 300");
+        cook.accept("LogCook: Warning: missing reference");
+        cook.accept("********** STAGE COMMAND STARTED **********");
+        check(cook.snapshot().stage() == CookProgress.Stage.STAGE && cook.snapshot().total() == 556
+                && cook.snapshot().warnings() == 1, "updated cook total and staging");
+        Path engine = folder.resolve("Unreal Engine");
+        var full = new PackagePlan(descriptor, engine, folder, "Win64", "Shipping", PackagePlan.Mode.FULL,
+                "/Game/A, /Game/B", true, true, false, true, true, true, true);
+        check(full.arguments().containsAll(List.of("-project=" + descriptor, "-cook", "-stage", "-package", "-archive",
+                "-clientconfig=Shipping", "-map=/Game/A+/Game/B", "-iterate", "-pak", "-iostore")), "full packaging");
+        var only = new PackagePlan(descriptor, engine, folder, "Win64", "Development", PackagePlan.Mode.COOK,
+                "", false, false, true, true, true, true, true);
+        check(only.arguments().contains("-cookall") && !only.arguments().contains("-package")
+                && !only.arguments().contains("-pak"), "cook-only arguments");
+        var reuse = new PackagePlan(descriptor, engine, folder, "Win64", "Development", PackagePlan.Mode.PACKAGE,
+                "", false, true, true, false, true, true, false);
+        check(reuse.arguments().contains("-skipcook") && !reuse.arguments().contains("-iterate")
+                && !reuse.arguments().contains("-iostore"), "reuse cooked content");
+        var missingTool = new PackageRun(full);
+        missingTool.run();
+        check(missingTool.result() != 0 && missingTool.output.count(Level.ERROR) == 1, "invalid engine shown in output");
         System.out.println("TOOLKIT OK (" + checks + " checks)");
     }
 }

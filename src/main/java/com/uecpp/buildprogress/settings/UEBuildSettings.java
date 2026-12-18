@@ -51,6 +51,7 @@ public final class UEBuildSettings implements PersistentStateComponent<UEBuildSe
     }
 
     private static Page pageOrDefault(String name) {
+        if ("UNREAL_LOG".equals(name)) return Page.RUNTIME;
         for (Page page : Page.values()) if (page.name().equals(name)) return page;
         return Page.BUILD;
     }

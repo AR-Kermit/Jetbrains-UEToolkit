@@ -1,6 +1,6 @@
 # UE Toolkit · Rider 的 UE 工具箱
 
-在同一个工具窗口里选择构建预设、跟踪 Unreal 构建和 Cook 进度、打包项目、查看 UE 日志及运行日志、定位 INI 配置。界面跟随 Rider 的语言设置，支持简体中文和英文。
+在同一个工具窗口里选择构建预设、跟踪 Unreal 构建和 Cook 进度、打包项目、控制 UE 编辑器、查看运行日志并定位 INI 配置。界面跟随 Rider 的语言设置，支持简体中文和英文。
 
 [下载 3.5.1](https://github.com/AR-Kermit/Jetbrains-UEToolkit/releases/tag/3.5.1) · [赞助开发](#赞助开发) · [贡献指南](CONTRIBUTING.md) · [GPL-3.0-only](LICENSE)
 
@@ -45,6 +45,8 @@
 
 **折叠侧栏**  点击左侧栏底部的箭头即可在文字和图标模式之间切换。收起后悬停图标可查看名称，点击顶部图标仍能切换项目。每个 Rider 项目单独记住折叠状态。
 
+**自定义侧栏**  右键单击某项功能可直接隐藏它。右键单击左侧栏空白处可查看全部功能，勾选显示，取消勾选隐藏。选择按 Rider 项目保存，收起侧栏后也可操作。隐藏构建进度后，构建不会自动打开工具窗口。仍可从“工具 → UE 工具箱”临时打开隐藏的页面。
+
 **切换语言**  在 Rider 设置中搜索 `Language and Region`（语言和区域），选择 English 或简体中文，按 IDE 提示重启。其他语言使用英文资源。UBT 原始日志、编译器诊断和 INI 值保留原文。[英文界面预览](docs/marketplace/screenshots/en/01-build.png)
 
 插件描述和更新说明提供英文和简体中文。切换工具箱中的 UE 工程不会切换 Rider 解决方案，标题栏中的构建、重建和取消仍针对 Rider 当前解决方案。
@@ -55,15 +57,30 @@
 | --- | --- |
 | [构建进度](docs/marketplace/screenshots/01-build.png) | 查看 UBT 进度、剩余时间、动作、问题和构建日志。点击状态栏中的 UE 进度可返回构建页。 |
 | [运行日志](docs/marketplace/screenshots/02-runtime.png) | 查看 `Saved/Logs/<项目名>.log`，可多选类别和级别，叠加文本搜索，暂停或跟随最新输出，复制完整行。 |
-| UE 日志 | 使用 Rider 自带的 UnrealLink 日志面板接收当前解决方案的编辑器输出，按类别或级别筛选，使用原生导航和控制台操作。 |
-| 打包构建 | 对工具箱选中的工程执行 Cook、打包和归档，查看包数、阶段、错误及警告，单独停止当前任务。 |
+| UE 编辑器控制 | 查看连接状态和进程号，控制 PIE、附加调试器、触发 Live Coding、配置联机调试、切换地图、执行控制台命令和 Python 脚本。 |
+| 游戏辅助（Beta） | 默认隐藏。查看 PIE 中的角色、Actor 和组件，监控或修改属性，定位对象并执行常用调试命令。[独立客户端使用说明](docs/GAME_ASSIST.md) |
+| 打包构建（Beta） | 默认隐藏。对工具箱选中的工程执行 Cook、打包和归档，查看包数、阶段、错误及警告，单独停止当前任务。 |
 | [配置检索](docs/marketplace/screenshots/03-config.png) | 在项目和本地插件的 Config 目录中搜索 INI 声明，筛选数组操作或重复键，双击定位原始行，用 Ctrl+C 复制带节名的配置。 |
 
-### UE 日志与运行日志
+### UE 编辑器控制
 
-UE 日志依赖 Rider 的 UnrealLink 和虚幻编辑器中的 RiderLink。先打开 UE 日志页，再连接对应的虚幻编辑器。若该面板不可用，请检查两个插件是否启用，或切换到运行日志读取本地文件。[JetBrains 的 UnrealLink 与 RiderLink 说明](https://www.jetbrains.com/help/rider/Unreal_Engine__UnrealLink_RiderLink.html)
+在 Rider 中启用 UnrealLink，在 UE 编辑器中启用与之匹配的 RiderLink，再打开同一个工程。顶部显示连接的工程名、进程号、PIE 和编译状态。连接的工程名与工具箱所选工程名不一致时，远程操作会禁用。工具箱保留原有的“运行日志”页，原生 UnrealLink 日志窗口仍可从 Rider 打开。[JetBrains 的 UnrealLink 与 RiderLink 说明](https://www.jetbrains.com/help/rider/Unreal_Engine__UnrealLink_RiderLink.html)
 
-### 打包构建
+- **运行和调试**　点击“运行”使用 UE 当前的运行配置。运行中可暂停或停止，暂停后可单帧执行或继续。附加调试器和 Live Coding 调用 Rider 原生命令，具体编译方式取决于 UE 启用的 Live Coding 或热重载功能。
+- **联机预设**　选择单人、双人监听服务器或专用服务器，点击“应用预设”写入 UE 的运行设置，再点击“运行”。可另存为项目预设，调整网络模式、玩家数、独立服务器、进程、窗口和出生位置。选择预设本身不会改变 UE 设置。
+- **切换地图**　从项目 Content 目录扫描的地图中选择，或填写资源路径，例如 /Game/Maps/Harbor。停止 PIE、保存修改后再打开。脚本检测到未保存的地图或资源时会拒绝切换。
+- **控制台命令**　选择编辑器或当前编辑器进程内的 PIE 世界，输入命令后按 Enter 执行。另一个进程中的客户端或服务器不属于当前编辑器世界。命令的实际效果和日志可在 UE 中查看。
+- **自定义 Python**　可直接编辑代码、打开 UTF-8 编码的 .py 文件，或将脚本保存在当前 Rider 项目的脚本库。载入脚本后点击“运行脚本”才会执行。输出和报错显示在下方。脚本可修改工程，请只运行可信代码，避免在脚本库中保存密钥。
+
+联机预设和脚本接口按 Rider 2026.3 的 UnrealLink 通信模型实现。地图、控制台和 Python 操作需要 RiderLink 的 RiderAgentTools 模块及 UE 的 Python Editor Script Plugin。单次脚本请求的超时为 60 秒。连接中断或等待超时后，请先在 UE 中确认结果再决定是否重试。
+
+### 游戏辅助（Beta）
+
+Rider 中右键单击侧栏空白处，勾选“游戏辅助（Beta）”，打开页面后点击“连接”。策划可使用 Windows 独立客户端，无需安装 Rider。两个入口共用界面和数据协议，均需在本机 UE 编辑器中启用 Python Editor Script Plugin，并以编辑器内的 PIE 世界为调试目标。详见[游戏辅助使用与扩展说明](docs/GAME_ASSIST.md)。
+
+### 打包构建（Beta）
+
+右键单击左侧栏空白处，勾选“打包构建（Beta）”即可显示入口。隐藏入口不会中止正在执行的任务。
 
 1. 确认左上角的工程，选择引擎安装目录和归档目录。工具箱按工程关联版本查找本机引擎，也可手动指定引擎根目录。归档默认写入工程的 `Saved/Packages`。
 2. 选择“仅 Cook”“Cook 并打包”或“打包已 Cook 的内容”。最后一项复用本地 Cook 结果，请确认内容和平台一致。按需选择平台、游戏配置、代码编译、增量 Cook、Cook 全部内容、Pak、IoStore、压缩和运行库。地图可留空使用项目设置，或用 `+` 分隔，如 `/Game/Maps/A+/Game/Maps/B`。

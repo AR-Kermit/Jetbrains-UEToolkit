@@ -27,8 +27,10 @@ import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.Future;
@@ -36,15 +38,21 @@ import java.util.concurrent.Future;
 /** Shared navigation and descriptor selection. Each tool retains its own filters. */
 public final class ToolkitPanel extends JPanel implements Disposable, DataProvider {
     private static final String COLLAPSED_KEY = "com.arkermit.uetoolkit.sidebar.collapsed";
+    private static final String VISIBLE_KEY = "com.arkermit.uetoolkit.sidebar.visible.";
 
     public enum Page {
         BUILD(msg("page.build"), "build"), RUNTIME(msg("page.runtime"), "runtime"),
-        UNREAL_LOG(msg("page.ue"), "log"), PACKAGE(msg("page.package"), "package"),
+        EDITOR(msg("page.editor"), "editor"), ASSIST(msg("page.assist"), "assist"),
+        PACKAGE(msg("page.package"), "package"),
         CONFIG(msg("page.config"), "config");
 
         public final String label;
         final String icon;
         Page(String label, String icon) { this.label = label; this.icon = icon; }
+        boolean initiallyVisible() { return this != PACKAGE && this != ASSIST; }
+        public boolean inSidebar(Project project) {
+            return PropertiesComponent.getInstance(project).getBoolean(VISIBLE_KEY + name(), initiallyVisible());
+        }
         @Override public String toString() { return label; }
     }
 
@@ -53,13 +61,27 @@ public final class ToolkitPanel extends JPanel implements Disposable, DataProvid
     private final UEBuildPanel build;
     private final ConfigPage config;
     private final RuntimePage runtime;
-    private final UnrealLogPage unrealLog;
+    private final EditorControlPage editor;
+    private final GameAssistPage assist;
     private final PackagePage packaging;
     private final JPanel sidebar = new JPanel(new BorderLayout());
     private final JButton toggle = new JButton();
     private boolean collapsed;
-    private final JBList<Page> navigation = new JBList<>(Page.values()) {
+    private Page activePage;
+    private final JBList<Page> navigation = new JBList<>() {
         @Override public boolean getScrollableTracksViewportWidth() { return true; }
+
+        @Override protected void processMouseEvent(MouseEvent event) {
+            // Right-clicking another row must not navigate to it before the popup opens.
+            if (event.isPopupTrigger() || SwingUtilities.isRightMouseButton(event)) {
+                if (event.isPopupTrigger()) {
+                    int row = locationToIndex(event.getPoint());
+                    showSidebarMenu(event, row < 0 ? null : getModel().getElementAt(row));
+                }
+                return;
+            }
+            super.processMouseEvent(event);
+        }
 
         @Override public String getToolTipText(MouseEvent event) {
             int row = locationToIndex(event.getPoint());
@@ -94,22 +116,31 @@ public final class ToolkitPanel extends JPanel implements Disposable, DataProvid
         project = service.getProject();
         build = new UEBuildPanel(service);
         runtime = new RuntimePage(service);
-        unrealLog = new UnrealLogPage(project, () -> select(Page.RUNTIME));
+        editor = new EditorControlPage(project);
+        assist = new GameAssistPage(project);
         packaging = new PackagePage(project, busy -> projectName.setEnabled(!busy));
         config = new ConfigPage(project, this::reload);
         host.add(build, Page.BUILD.name());
         host.add(runtime, Page.RUNTIME.name());
-        host.add(unrealLog, Page.UNREAL_LOG.name());
+        host.add(editor, Page.EDITOR.name());
+        host.add(assist, Page.ASSIST.name());
         host.add(packaging, Page.PACKAGE.name());
         host.add(config, Page.CONFIG.name());
         host.add(emptyState(), "EMPTY");
+        host.add(new JLabel(msg("sidebar.empty"), SwingConstants.CENTER), "NO_TOOLS");
         setupSidebar();
         add(sidebar, BorderLayout.WEST);
         add(host, BorderLayout.CENTER);
-        navigation.addListSelectionListener(e -> { if (!e.getValueIsAdjusting()) display(); });
+        navigation.addListSelectionListener(e -> {
+            if (e.getValueIsAdjusting() || navigation.getSelectedValue() == null) return;
+            activePage = navigation.getSelectedValue();
+            display();
+        });
         service.addListener(onBuild);
         setCollapsed(PropertiesComponent.getInstance(project).getBoolean(COLLAPSED_KEY, false));
-        select(service.snapshot().isActive() ? Page.BUILD : UEBuildSettings.getInstance().startPage());
+        Page preferred = service.snapshot().isActive() && Page.BUILD.inSidebar(project)
+                ? Page.BUILD : UEBuildSettings.getInstance().startPage();
+        rebuildSidebar(preferred, 0);
         reload();
     }
 
@@ -129,6 +160,7 @@ public final class ToolkitPanel extends JPanel implements Disposable, DataProvid
         });
         sidebar.add(projectName, BorderLayout.NORTH);
         navigation.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        navigation.getEmptyText().clear();
         navigation.setFixedCellHeight(JBUI.scale(30));
         ToolTipManager.sharedInstance().registerComponent(navigation);
         navigation.setOpaque(false);
@@ -171,11 +203,43 @@ public final class ToolkitPanel extends JPanel implements Disposable, DataProvid
         footer.add(indicator, BorderLayout.CENTER);
         footer.add(toggle, BorderLayout.EAST);
         sidebar.add(footer, BorderLayout.SOUTH);
+        var blankMenu = new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) { if (e.isPopupTrigger()) showSidebarMenu(e, null); }
+            @Override public void mouseReleased(MouseEvent e) { if (e.isPopupTrigger()) showSidebarMenu(e, null); }
+        };
+        for (var area : List.of(sidebar, scroll.getViewport(), footer, indicator)) area.addMouseListener(blankMenu);
+    }
+
+    private void showSidebarMenu(MouseEvent event, Page clicked) {
+        var menu = new JPopupMenu();
+        if (clicked != null) {
+            menu.add(msg("sidebar.hide", clicked.label)).addActionListener(e -> setVisibleInSidebar(clicked, false));
+            menu.addSeparator();
+        }
+        for (Page page : Page.values()) {
+            var item = new JCheckBoxMenuItem(page.label, page.inSidebar(project));
+            item.addActionListener(e -> setVisibleInSidebar(page, item.isSelected()));
+            menu.add(item);
+        }
+        menu.show(event.getComponent(), event.getX(), event.getY());
+    }
+
+    private void setVisibleInSidebar(Page page, boolean visible) {
+        PropertiesComponent.getInstance(project).setValue(VISIBLE_KEY + page.name(), visible, page.initiallyVisible());
+        rebuildSidebar(activePage, Math.max(0, navigation.getSelectedIndex()));
+    }
+
+    private void rebuildSidebar(Page preferred, int fallbackIndex) {
+        Page[] pages = Arrays.stream(Page.values()).filter(page -> page.inSidebar(project)).toArray(Page[]::new);
+        navigation.setListData(pages);
+        if (pages.length == 0) select(null);
+        else if (preferred != null && preferred.inSidebar(project)) select(preferred);
+        else select(pages[Math.min(fallbackIndex, pages.length - 1)]);
     }
 
     private void setCollapsed(boolean value) {
         collapsed = value;
-        sidebar.setPreferredSize(JBUI.size(collapsed ? 40 : 136, 156));
+        sidebar.setPreferredSize(JBUI.size(collapsed ? 40 : 151, 156));
         toggle.setIcon(collapsed ? AllIcons.General.ChevronRight : AllIcons.General.ChevronLeft);
         String label = collapsed ? msg("sidebar.expand") : msg("sidebar.collapse");
         toggle.setToolTipText(label);
@@ -211,7 +275,7 @@ public final class ToolkitPanel extends JPanel implements Disposable, DataProvid
             case FAILED -> Controls.ERROR;
             default -> Controls.MUTED;
         });
-        indicator.setVisible(!collapsed && navigation.getSelectedValue() != Page.BUILD);
+        indicator.setVisible(!collapsed && activePage != Page.BUILD && Page.BUILD.inSidebar(project));
     }
 
     private JPanel emptyState() {
@@ -267,6 +331,8 @@ public final class ToolkitPanel extends JPanel implements Disposable, DataProvid
             if (disposed || project.isDisposed() || generation != revision) return;
             loading = false;
             index = result;
+            editor.showProject(result);
+            assist.showProject(result);
             empty.setText(message);
             updateProjectButton();
             if (result != null) {
@@ -280,19 +346,25 @@ public final class ToolkitPanel extends JPanel implements Disposable, DataProvid
     }
 
     private void display() {
-        Page page = navigation.getSelectedValue();
-        if (page == null) return;
-        if (page == Page.UNREAL_LOG) unrealLog.open();
-        cards.show(host, page == Page.BUILD || page == Page.UNREAL_LOG || (index != null && !loading) ? page.name() : "EMPTY");
+        Page page = activePage;
         updateIndicator();
+        if (page == null) {
+            cards.show(host, "NO_TOOLS");
+            return;
+        }
+        if (page == Page.EDITOR) editor.refresh();
+        cards.show(host, page == Page.BUILD || page == Page.EDITOR || (index != null && !loading) ? page.name() : "EMPTY");
     }
 
-    public void select(Page page) {
-        navigation.setSelectedValue(page, true);
+    public void select(@Nullable Page page) {
+        // Tools menu and shortcuts can open a hidden page without changing the sidebar preference.
+        activePage = page;
+        if (page != null && page.inSidebar(project)) navigation.setSelectedValue(page, true);
+        else navigation.clearSelection();
         display();
     }
 
-    public boolean isBuildSelected() { return navigation.getSelectedValue() == Page.BUILD; }
+    public boolean isBuildSelected() { return activePage == Page.BUILD; }
 
     public void selectBuild(UEBuildProgressService.View view) {
         select(Page.BUILD);
@@ -308,7 +380,8 @@ public final class ToolkitPanel extends JPanel implements Disposable, DataProvid
         ToolTipManager.sharedInstance().unregisterComponent(navigation);
         if (job != null) job.cancel(true);
         service.removeListener(onBuild);
-        unrealLog.dispose();
+        editor.dispose();
+        assist.dispose();
         packaging.dispose();
         runtime.dispose();
         build.dispose();

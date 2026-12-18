@@ -140,7 +140,7 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
                 window.activate(() -> await("visible tool window and Rider build host", () ->
                         window.isVisible() && window.getContentManager().getSelectedContent() != null
                                 && window.getContentManager().getSelectedContent().getComponent() instanceof ToolkitPanel
-                                && RiderBuildState.isBuilding(project) != null,
+                                && RiderBuildState.isBuilding(project) != null && presetsLoaded(project),
                         () -> settle(project, window)), true);
             });
         }
@@ -179,6 +179,8 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
             panel.dispose();
             verifyTitleActions(window);
             verifyPresets(project);
+            com.uecpp.toolkit.EditorBridgeSelfTest.verify(project);
+            LOG.info("selftest ok: editor bridge and control states");
             verifySupport(project);
             verifyFilters(project);
             var toolkit = (ToolkitPanel) window.getContentManager().getSelectedContent().getComponent();
@@ -233,6 +235,17 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
         }
     }
 
+    private static boolean presetsLoaded(Project project) {
+        try {
+            var type = Class.forName("com.jetbrains.rider.projectView.SolutionConfigurationManager");
+            Object companion = type.getField("Companion").get(null);
+            Object manager = companion.getClass().getMethod("getInstance", Project.class).invoke(companion, project);
+            return ((List<?>) type.getMethod("getSolutionConfigurationsAndPlatforms").invoke(manager)).size() >= 4;
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
     private static void verifyPresets(Project project) throws Exception {
         var action = (com.uecpp.buildprogress.ui.actions.BuildPresets) UEBuildHeaderActions.list(project).get(1);
         var context = com.intellij.openapi.actionSystem.DataContext.EMPTY_CONTEXT;
@@ -254,6 +267,26 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
         }
     }
 
+    private static javax.swing.JPopupMenu sidebarMenu(javax.swing.JList<?> rail, int row) {
+        int y = row < 0 ? rail.getHeight() - 2 : rail.getCellBounds(row, row).y + 5;
+        for (int id : new int[]{java.awt.event.MouseEvent.MOUSE_PRESSED, java.awt.event.MouseEvent.MOUSE_RELEASED}) {
+            rail.dispatchEvent(new java.awt.event.MouseEvent(rail, id, System.currentTimeMillis(), 0, 8, y,
+                    1, id == java.awt.event.MouseEvent.MOUSE_RELEASED, java.awt.event.MouseEvent.BUTTON3));
+        }
+        var menus = javax.swing.MenuSelectionManager.defaultManager();
+        var popup = (javax.swing.JPopupMenu) menus.getSelectedPath()[0];
+        menus.clearSelectedPath();
+        return popup;
+    }
+
+    private static javax.swing.JCheckBoxMenuItem sidebarSwitch(javax.swing.JList<?> rail, Page page) {
+        var menu = sidebarMenu(rail, -1);
+        expect("blank area lists all tools", menu.getComponentCount() == Page.values().length);
+        var entry = (javax.swing.JCheckBoxMenuItem) menu.getComponent(page.ordinal());
+        expect("sidebar switch for " + page, entry.getText().equals(page.label));
+        return entry;
+    }
+
     private static void verifyTools(ToolkitPanel toolkit, UEBuildProgressService service) {
         String requested = System.getProperty("uebuildprogress.selftest.locale");
         LOG.info("selftest UI language: " + Page.BUILD.label + " / " + Page.RUNTIME.label + " / " + Page.CONFIG.label);
@@ -269,21 +302,33 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
             expect("localized counts", ToolkitBundle.msg("count.errors", 1).equals(zh ? "1 个错误" : "1 error")
                     && ToolkitBundle.msg("count.warnings", 2).equals(zh ? "2 个警告" : "2 warnings"));
         }
-        for (String id : List.of("RuntimeLog", "Config", "Build", "UnrealLog", "Package"))
+        for (String id : List.of("RuntimeLog", "Config", "Build", "Editor", "Assist", "Package"))
             expect("registered " + id, ActionManager.getInstance().getAction("UEToolkit." + id) != null);
-        expect("tool pages", List.of(Page.values()).equals(List.of(Page.BUILD, Page.RUNTIME, Page.UNREAL_LOG, Page.PACKAGE, Page.CONFIG)));
-        for (String id : List.of("ProjectBrowser", "NewClass"))
+        expect("tool pages", List.of(Page.values()).equals(List.of(Page.BUILD, Page.RUNTIME, Page.EDITOR, Page.ASSIST, Page.PACKAGE, Page.CONFIG)));
+        for (String id : List.of("ProjectBrowser", "NewClass", "UnrealLog"))
             expect("removed menu action " + id, ActionManager.getInstance().getAction("UEToolkit." + id) == null);
         var settings = new UEBuildSettings();
-        for (String name : List.of("PROJECT", "CLASS", "BUILD", "RUNTIME", "CONFIG", "UNREAL_LOG", "PACKAGE")) {
+        for (String name : List.of("PROJECT", "CLASS", "BUILD", "RUNTIME", "CONFIG", "EDITOR", "ASSIST", "UNREAL_LOG", "PACKAGE")) {
             var state = new UEBuildSettings.State();
             state.startPage = name;
             settings.loadState(state);
-            Page expected = name.equals("PROJECT") || name.equals("CLASS") ? Page.BUILD : Page.valueOf(name);
+            Page expected = name.equals("PROJECT") || name.equals("CLASS") ? Page.BUILD : name.equals("UNREAL_LOG") ? Page.RUNTIME : Page.valueOf(name);
             expect("startup page migration " + name, settings.startPage() == expected);
         }
         toolkit.select(Page.BUILD);
         var rail = visible(toolkit, com.intellij.ui.components.JBList.class);
+        expect("game assist is beta and hidden by default", Page.ASSIST.label.contains("Beta")
+                && !sidebarSwitch(rail, Page.ASSIST).isSelected());
+        expect("packaging is beta and hidden by default", Page.PACKAGE.label.contains("Beta")
+                && !sidebarSwitch(rail, Page.PACKAGE).isSelected() && rail.getModel().getSize() == 4);
+        var hide = (javax.swing.JMenuItem) sidebarMenu(rail, 1).getComponent(0);
+        expect("right click targets the clicked tool without switching", toolkit.isBuildSelected()
+                && hide.getText().equals(ToolkitBundle.msg("sidebar.hide", Page.RUNTIME.label)));
+        hide.doClick(0);
+        expect("only clicked tool hidden", toolkit.isBuildSelected() && rail.getModel().getSize() == 3
+                && rail.getModel().getElementAt(1) == Page.EDITOR);
+        sidebarSwitch(rail, Page.PACKAGE).doClick(0);
+        expect("beta enabled in original order", rail.getModel().getElementAt(2) == Page.PACKAGE);
         var toggle = UIUtil.findComponentsOfType(toolkit, JButton.class).stream()
                 .filter(b -> ToolkitBundle.msg("sidebar.collapse").equals(b.getToolTipText()))
                 .findFirst().orElseThrow();
@@ -295,12 +340,26 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
         expect("sidebar toggle now expands", ToolkitBundle.msg("sidebar.expand").equals(toggle.getToolTipText()));
         var restored = new ToolkitPanel(service);
         try {
+            var reopened = visible(restored, com.intellij.ui.components.JBList.class);
+            expect("project remembers both hidden and enabled tools", reopened.getModel().getSize() == 4
+                    && reopened.getModel().getElementAt(1) == Page.EDITOR
+                    && reopened.getModel().getElementAt(2) == Page.PACKAGE);
             expect("collapsed sidebar remembered for this project", UIUtil.findComponentsOfType(restored, JButton.class)
                     .stream().anyMatch(b -> ToolkitBundle.msg("sidebar.expand").equals(b.getToolTipText())));
         } finally {
             restored.dispose();
         }
-        var lastRow = rail.getCellBounds(Page.CONFIG.ordinal(), Page.CONFIG.ordinal());
+        sidebarSwitch(rail, Page.RUNTIME).doClick(0);
+        sidebarSwitch(rail, Page.PACKAGE).doClick(0);
+        ((javax.swing.JMenuItem) sidebarMenu(rail, 0).getComponent(0)).doClick(0);
+        expect("hiding active page selects neighbor", rail.getSelectedValue() == Page.RUNTIME);
+        for (var page : List.of(Page.RUNTIME, Page.EDITOR, Page.CONFIG)) sidebarSwitch(rail, page).doClick(0);
+        expect("all sidebar entries can be hidden", rail.getModel().getSize() == 0);
+        for (var page : List.of(Page.BUILD, Page.RUNTIME, Page.EDITOR, Page.CONFIG)) sidebarSwitch(rail, page).doClick(0);
+        expect("restoring first entry selects it", toolkit.isBuildSelected());
+        layoutTree(toolkit);
+        int last = rail.getModel().getSize() - 1;
+        var lastRow = rail.getCellBounds(last, last);
         int below = lastRow.y + lastRow.height;
         expect("sidebar has blank space", below < rail.getHeight());
         click(rail, rail.getWidth() / 2, below);
@@ -326,14 +385,24 @@ public final class UEBuildSelfTest implements AppLifecycleListener {
         var query = visible(toolkit, com.intellij.ui.components.JBTextField.class);
         query.setText("MapsToCook");
         expect("configuration arrays searchable", ini.getRowCount() == 2);
+        toolkit.select(Page.ASSIST);
+        screenshot(toolkit, "game-assist");
+        expect("game assist is opt-in", button(toolkit, "assist.connect").isEnabled()
+                && !button(toolkit, "assist.edit").isEnabled() && !button(toolkit, "assist.send").isEnabled());
         toolkit.select(Page.PACKAGE);
+        expect("opening a hidden page directly keeps it hidden in the sidebar",
+                !Page.PACKAGE.inSidebar(service.getProject()) && !toolkit.isBuildSelected());
+        sidebarSwitch(visible(toolkit, com.intellij.ui.components.JBList.class), Page.PACKAGE).doClick(0);
         screenshot(toolkit, "packaging");
         expect("packaging controls ready", button(toolkit, "pack.run").isEnabled()
                 && !button(toolkit, "pack.stop").isEnabled());
-        toolkit.select(Page.UNREAL_LOG);
-        screenshot(toolkit, "ue-log");
-        expect("embedded UnrealLink console", UIUtil.findComponentsOfType(toolkit, javax.swing.JComponent.class)
-                .stream().anyMatch(c -> c.getClass().getName().endsWith(".UnrealLogPanel")));
+        toolkit.select(Page.EDITOR);
+        screenshot(toolkit, "editor-control");
+        expect("offline editor actions disabled", !button(toolkit, "editor.play").isEnabled()
+                && !button(toolkit, "editor.live").isEnabled() && !button(toolkit, "editor.send").isEnabled()
+                && !button(toolkit, "editor.run").isEnabled() && !button(toolkit, "editor.open").isEnabled());
+        expect("offline presets and Python library available", button(toolkit, "editor.new").isEnabled()
+                && button(toolkit, "editor.library").isEnabled());
         toolkit.select(Page.RUNTIME);
         await("18 runtime log entries", () -> {
             var table = visible(toolkit, javax.swing.JTable.class);

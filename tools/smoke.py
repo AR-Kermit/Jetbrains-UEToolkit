@@ -60,7 +60,8 @@ def install(rider, selftest):
         jar = Path(work) / target.name
         jar.write_bytes(data)
         classes = Path(work) / "test"
-        compile_java(rider, [TEST_JAVA / "UEBuildSelfTest.java"], classes, [jar, *ide_jars(rider)])
+        compile_java(rider, [TEST_JAVA / "UEBuildSelfTest.java", TEST_JAVA.parent / "toolkit/EditorBridgeSelfTest.java"],
+                     classes, [jar, *ide_jars(rider)])
         with ZipFile(BytesIO(data)) as source, ZipFile(target, "w", ZIP_DEFLATED) as sandbox:
             for name in source.namelist():
                 content = source.read(name)
@@ -373,7 +374,7 @@ def main():
         problems += 1
         print("PROBLEM: SELFTEST OK missing from the IDE log")
     for image in (SETTINGS_SHOT, WINDOW_SHOT, FILTER_SHOT, SHOT, *[SCREENSHOTS / (name + ".png")
-            for name in ("config", "runtime", "support", "packaging", "ue-log", "source-link")]):
+            for name in ("config", "runtime", "support", "packaging", "editor-control", "game-assist", "source-link")]):
         if not selftest:
             continue
         if image.is_file() and image.stat().st_mtime >= started and image.stat().st_size:

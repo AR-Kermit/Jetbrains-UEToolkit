@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.arkermit.uetoolkit</id>
     <name>UE Toolkit</name>
-    <version>3.5.1</version>
+    <version>3.6.0</version>
     <vendor>AR_Kermit</vendor>
 
     <description><![CDATA[
@@ -49,9 +49,11 @@
     ]]></description>
 
     <change-notes><![CDATA[
-        <b>Unreleased</b>
-        <p>Choose Rider build presets, open linked paths in build logs, view the UnrealLink console and run Cook and packaging with live progress.</p>
-        <p>新增构建预设、日志路径跳转、UE 日志和打包构建页，支持查看 Cook 进度。</p>
+        <b>3.6.0</b>
+        <p>Choose Rider build presets, open linked paths in build logs and control Unreal Editor through UnrealLink.
+        Right-click the sidebar to show or hide tools. Game Assist (Beta) inspects PIE actors. Packaging (Beta) shows live Cook progress. Both are hidden by default.</p>
+        <p>新增构建预设、日志路径跳转和 UE 编辑器控制。右键单击侧栏可选择显示哪些功能。
+        游戏辅助（Beta）支持实时调试 PIE 对象。打包构建（Beta）支持查看 Cook 进度。两者默认隐藏。</p>
 
         <b>3.5.1</b>
         <ul>
@@ -117,8 +119,10 @@
                     class="com.uecpp.buildprogress.ui.actions.SelectViewAction$Build"/>
             <action id="UEToolkit.RuntimeLog" icon="/icons/runtime.svg"
                     class="com.uecpp.buildprogress.ui.actions.SelectViewAction$RuntimeLog"/>
-            <action id="UEToolkit.UnrealLog" icon="/icons/log.svg"
-                    class="com.uecpp.buildprogress.ui.actions.SelectViewAction$UnrealLog"/>
+            <action id="UEToolkit.Editor" icon="/icons/editor.svg"
+                    class="com.uecpp.buildprogress.ui.actions.SelectViewAction$Editor"/>
+            <action id="UEToolkit.Assist" icon="/icons/assist.svg"
+                    class="com.uecpp.buildprogress.ui.actions.SelectViewAction$Assist"/>
             <action id="UEToolkit.Package" icon="/icons/package.svg"
                     class="com.uecpp.buildprogress.ui.actions.SelectViewAction$Package"/>
             <action id="UEToolkit.Config" icon="/icons/config.svg"

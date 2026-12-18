@@ -17,7 +17,7 @@ public final class UEBuildUi {
 
     /** Auto-open without stealing keyboard focus from the editor. */
     public static void showToolWindow(@NotNull Project project) {
-        if (project.isDisposed()) return;
+        if (project.isDisposed() || !ToolkitPanel.Page.BUILD.inSidebar(project)) return;
         ToolWindow window = ToolWindowManager.getInstance(project).getToolWindow(UEBuildProgressService.TOOL_WINDOW_ID);
         if (window != null && !window.isVisible()) window.show(() -> selectBuild(window));
     }

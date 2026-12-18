@@ -24,8 +24,11 @@ public abstract class SelectViewAction extends DumbAwareAction {
     public static final class RuntimeLog extends SelectViewAction {
         public RuntimeLog() { super(Page.RUNTIME); }
     }
-    public static final class UnrealLog extends SelectViewAction {
-        public UnrealLog() { super(Page.UNREAL_LOG); }
+    public static final class Editor extends SelectViewAction {
+        public Editor() { super(Page.EDITOR); }
+    }
+    public static final class Assist extends SelectViewAction {
+        public Assist() { super(Page.ASSIST); }
     }
     public static final class Package extends SelectViewAction {
         public Package() { super(Page.PACKAGE); }

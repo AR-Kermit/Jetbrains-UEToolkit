@@ -62,6 +62,22 @@ public final class ToolkitTest {
                 && links.getLast().line() == 31 && links.getLast().column() == 8, "MSVC and clang source links");
         check(SourceLink.find("Source/Module/Foo.cpp(17): warning").getFirst().line() == 17
                 && SourceLink.find("see https://example.com/demo.cpp").isEmpty(), "relative link and URL");
+        var preset = new EditorCommands.Preset("专用服务器", EditorCommands.Network.Client, 2, true, true, true, false);
+        check(EditorCommands.Preset.decode(preset.encode()).equals(preset), "multiplayer preset round-trip");
+        var mapFolder = Files.createDirectories(root.resolve("Content/Maps"));
+        Files.writeString(mapFolder.resolve("测试.umap"), "");
+        Files.writeString(mapFolder.resolve("Material.uasset"), "");
+        check(EditorCommands.maps(root).equals(List.of("/Game/Maps/测试")), "project maps use UE asset paths");
+        String open = EditorCommands.openMap("/Game/Maps/测试.umap");
+        check(open.contains("target = '/Game/Maps/测试'") && open.indexOf("get_dirty_map_packages") < open.indexOf("load_level")
+                && open.contains("get_dirty_content_packages") && open.contains("get_game_world"), "guarded map switch");
+        try {
+            EditorCommands.openMap("/Game/../../File");
+            throw new AssertionError("invalid map accepted");
+        } catch (IllegalArgumentException expected) { checks++; }
+        var console = EditorCommands.console("stat fps 'a'\\test\nnext", true);
+        check(console.contains("get_game_world()") && console.contains("'stat fps \\'a\\'\\\\test\\nnext'")
+                && EditorCommands.console("stat fps", false).contains("get_editor_world()"), "console target and Python escaping");
         var cook = new CookProgress();
         cook.accept("********** COOK COMMAND STARTED **********");
         check(cook.snapshot().stage() == CookProgress.Stage.COOK && cook.snapshot().total() == 0, "cook waits for total");

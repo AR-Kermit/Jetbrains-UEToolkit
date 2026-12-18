@@ -50,10 +50,23 @@
 
     <change-notes><![CDATA[
         <b>3.5.1</b>
-        <p>Manage project ignore rules for build problems and runtime logs, with optional regular expressions.
-        Filters persist across builds. Visible ignored entries retain their severity and count toward totals.</p>
-        <p>在设置中管理构建问题和运行日志的项目忽略列表，支持正则表达式。重新构建后保留筛选条件。
-        显示已忽略条目时，保留原级别并正常计入统计。</p>
+        <ul>
+            <li>Right-click a build problem or runtime message to ignore it for this project. In Settings, search the
+            ignore list and add text or regex rules for problems, runtime logs or both.</li>
+            <li>Show ignored displays the number of ignored entries. Turn it on to include them in counts and
+            see them in their original colors with a ⊘ beside the severity. Level menus show counts for each level.</li>
+            <li>Search text and filters now persist per project across rebuilds, refreshes and project reopens.
+            Use Select All in a filter menu to restore its choices.</li>
+            <li>Open the heart icon in the tool window header for the repository, feedback and sponsorship links.</li>
+        </ul>
+        <ul>
+            <li>右键单击构建问题或运行日志可按项目忽略该条记录。在设置中搜索忽略列表，添加普通文本或正则规则，
+            选择应用于构建问题、运行日志或两者。</li>
+            <li>“显示已忽略”旁标出已忽略的条目数。勾选后，条目保留原级别和颜色，在级别旁显示 ⊘，并正常计入统计。
+            级别菜单也会显示各级别的条目数。</li>
+            <li>搜索内容和筛选条件按项目保存，重新构建、刷新或重开项目后继续生效。可在各筛选菜单中点击“全选”恢复选择。</li>
+            <li>点击工具窗口标题栏的爱心图标，可访问项目仓库、反馈问题或支持开发。</li>
+        </ul>
 
         <b>3.5.0</b>
         <p>Rider compatibility now spans 2024.3 through 2026.3 on Windows.

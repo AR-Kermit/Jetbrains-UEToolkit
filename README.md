@@ -2,7 +2,7 @@
 
 在同一个工具窗口里跟踪 Unreal 构建进度、查看运行日志并定位 INI 配置。界面跟随 Rider 的语言设置，支持简体中文和英文。
 
-[GPL-3.0-only](LICENSE) · [贡献指南](CONTRIBUTING.md)
+[下载 3.5.1](https://github.com/AR-Kermit/Jetbrains-UEToolkit/releases/tag/3.5.1) · [赞助开发](#赞助开发) · [贡献指南](CONTRIBUTING.md) · [GPL-3.0-only](LICENSE)
 
 <table>
   <tr>
@@ -39,7 +39,7 @@
 
 **从旧版迁移**  3.1.2 起插件 ID 为 `com.arkermit.uetoolkit`。Rider 会将其识别为独立插件。如果已安装 3.1.1 或更早版本，请先卸载旧版，避免工具窗口和操作重复注册。
 
-1. 点击上方 **Install to Rider** 打开 JetBrains 安装入口。若[插件市场](https://plugins.jetbrains.com/plugin/37376-ue-toolkit)尚无可安装版本，可按[离线开发](#离线开发)说明构建 ZIP，再通过 **Settings → Plugins → 齿轮 → Install Plugin from Disk…** 选择 `build/distributions/UEToolkit-3.5.1.zip`，按 Rider 提示重启。
+1. 点击上方 **Install to Rider** 从插件市场安装。也可直接下载 [UEToolkit-3.5.1.zip](https://github.com/AR-Kermit/Jetbrains-UEToolkit/releases/download/3.5.1/UEToolkit-3.5.1.zip)，无需解压，在 Rider 中通过 **Settings → Plugins → 齿轮 → Install Plugin from Disk…** 选择该文件，按提示重启。
 2. 从 **工具 → UE 工具箱**（英文界面为 **Tools → UE Toolkit**）直接打开需要的工具。也可以在 **View → Tool Windows** 中打开 UE Toolkit，或在 **Settings → Keymap** 中为各工具分配快捷键。
 3. 工具箱会在解决方案目录和下两级目录内查找 `.uproject`。点击工具箱左上角的项目名或“选择项目”，可手动指定 `.uproject`，也可选择“自动检测”恢复自动匹配。选择按 Rider 项目记忆。
 
@@ -71,7 +71,7 @@
 
 ## 构建页说明
 
-标题栏提供 Rider 自带的构建、重新构建和取消命令，以及工具箱设置。点击设置齿轮左侧的爱心按钮，打开“UE 工具箱项目与支持”面板。点击图标或文字即可访问 [GitHub 仓库](https://github.com/AR-Kermit/Jetbrains-UEToolkit)、[插件主页与评价](https://plugins.jetbrains.com/plugin/37376-ue-toolkit)、[反馈问题或提出功能建议](https://github.com/AR-Kermit/Jetbrains-UEToolkit/issues)、[参与讨论](https://github.com/AR-Kermit/Jetbrains-UEToolkit/discussions)。赞助方式包括 [Liberapay](https://liberapay.com/AR_Kermit/donate)、[爱发电](https://ifdian.net/a/ar_kermit)、支付宝和微信支付。
+标题栏提供 Rider 自带的构建、重新构建和取消命令，以及工具箱设置。点击设置齿轮左侧的爱心按钮，打开“UE 工具箱项目与支持”面板，可访问 [GitHub 仓库](https://github.com/AR-Kermit/Jetbrains-UEToolkit)、[插件主页与评价](https://plugins.jetbrains.com/plugin/37376-ue-toolkit)、[反馈问题或提出功能建议](https://github.com/AR-Kermit/Jetbrains-UEToolkit/issues)、[参与讨论](https://github.com/AR-Kermit/Jetbrains-UEToolkit/discussions)或[赞助开发](#赞助开发)。
 
 点击进度摘要右侧的“打开构建日志”可在 Rider 中打开 UBT 的 `Log.txt`，文本日志不存在或不可读时打开 `Log.json`。动作、问题和日志页签都能使用这个按钮。
 
@@ -147,6 +147,21 @@ python tools/smoke.py --selftest --locale=zh-CN
 前三步分别运行日志回放、打包校验、扩展点检查。最后两步分别启动英文和简体中文的 Rider 测试实例，截图保存在 `build/sandbox/screenshots/en/` 和 `build/sandbox/screenshots/zh-CN/`。测试和自检会自动在 `build/fixtures/` 生成模拟日志，不会触发真实工程编译。自检只在独立测试配置中临时信任当次生成的空解决方案目录，退出时恢复该配置。
 
 直接运行 Java 回放测试前，可用 `python tools/fixtures.py` 单独生成样本。使用 Gradle 时，可通过 `-PriderHome=build/compat/RD-2024.3` 指定已解压的 Rider SDK。版本号由 `src/main/resources/META-INF/plugin.xml` 提供。更多信息见 [发布说明](docs/PUBLISH.md)。
+
+## 赞助开发
+
+如果 UE Toolkit 帮你节省了排查构建问题的时间，欢迎通过 [爱发电](https://ifdian.net/a/ar_kermit) 或 [Liberapay](https://liberapay.com/AR_Kermit/donate) 支持后续开发和 Rider 版本适配。也可以用支付宝或微信扫描下方二维码。感谢你的支持！
+
+<table>
+  <tr>
+    <th align="center">支付宝</th>
+    <th align="center">微信支付</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="src/main/resources/support/alipay.png" width="184" alt="支付宝赞助二维码"></td>
+    <td align="center"><img src="src/main/resources/support/wechat.png" width="184" alt="微信支付赞助二维码"></td>
+  </tr>
+</table>
 
 ## 许可证
 
